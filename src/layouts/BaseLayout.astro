@@ -16,6 +16,7 @@ import {
 } from "@cloudflare/nimbus-docs/runtime";
 import AgentDirective from "@/components/AgentDirective.astro";
 import { SearchDialog } from "@/components/ui/search";
+import { ToastRegion } from "@/components/ui/toast";
 import NimbusHead from "@cloudflare/nimbus-docs/components/NimbusHead.astro";
 import WebMCP from "@/components/WebMCP.astro";
 import type { BasePageProps } from "@cloudflare/nimbus-docs/types";
@@ -112,10 +113,6 @@ const resolvedMarkdownUrl =
           if (mode === "dark") root.setAttribute("data-mode", "dark");
           else root.removeAttribute("data-mode");
           root.style.colorScheme = mode;
-          document.querySelectorAll("[data-nb-theme-toggle]").forEach((b) => {
-            b.setAttribute("data-nb-state", mode);
-            b.setAttribute("aria-pressed", String(mode === "dark"));
-          });
           // Two frames: the next one is drawn with transitions off.
           if (still) requestAnimationFrame(() => requestAnimationFrame(() => still.remove()));
         };
@@ -167,9 +164,11 @@ const resolvedMarkdownUrl =
     )}
     <slot />
     {config.search !== false && <SearchDialog />}
+    <ToastRegion />
 
     <script>
       import { codeCopy, headingAnchors } from "@cloudflare/nimbus-docs/client";
+      import "@/lib/agent.client";
       codeCopy();
       headingAnchors();
     </script>

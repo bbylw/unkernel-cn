@@ -1,13 +1,16 @@
+import "@ui-sdk/web/button";
 import { mount } from "@cloudflare/nimbus-docs/client";
+import { notify } from "@/lib/toast";
 
 function initPageActions(root: HTMLElement): () => void {
   const copyBtn = root.querySelector<HTMLButtonElement>("[data-nb-page-actions-copy]");
+  const uiButton = copyBtn?.closest("ui-button") ?? copyBtn;
   const copyIcon = root.querySelector<SVGElement>("[data-nb-page-actions-copy-icon]");
   const checkIcon = root.querySelector<SVGElement>("[data-nb-page-actions-check-icon]");
   const label = root.querySelector<HTMLSpanElement>("[data-nb-page-actions-label]");
   const mdUrl = root.dataset.mdUrl;
 
-  if (!copyBtn || !mdUrl) return () => {};
+  if (!copyBtn || !uiButton || !mdUrl) return () => {};
 
   let resetTimer: number | undefined;
 
@@ -16,18 +19,18 @@ function initPageActions(root: HTMLElement): () => void {
     if (state === "copied") {
       copyIcon.classList.add("hidden");
       checkIcon.classList.remove("hidden");
-      label.textContent = "Copied";
+      label.textContent = "已复制";
+      notify("已复制页面 Markdown");
     } else {
-      // An error after a recent success shows the copy icon again, not the check.
       copyIcon.classList.remove("hidden");
       checkIcon.classList.add("hidden");
-      label.textContent = "Couldn't copy";
+      label.textContent = "复制失败";
     }
     if (resetTimer) window.clearTimeout(resetTimer);
     resetTimer = window.setTimeout(() => {
       copyIcon.classList.remove("hidden");
       checkIcon.classList.add("hidden");
-      label.textContent = "Copy page";
+      label.textContent = "复制页面";
     }, 1500);
   }
 
@@ -38,8 +41,6 @@ function initPageActions(root: HTMLElement): () => void {
     });
     markdown.catch(() => {});
     try {
-      // Hand the clipboard a pending item inside the click: Safari refuses a
-      // write that starts after the fetch resolves.
       if (typeof ClipboardItem === "function") {
         await navigator.clipboard.write([new ClipboardItem({ "text/plain": markdown })]);
       } else {
@@ -51,11 +52,11 @@ function initPageActions(root: HTMLElement): () => void {
     }
   }
 
-  copyBtn.addEventListener("click", handleCopyPage);
+  uiButton.addEventListener("action", handleCopyPage);
 
   return () => {
     if (resetTimer) window.clearTimeout(resetTimer);
-    copyBtn.removeEventListener("click", handleCopyPage);
+    uiButton.removeEventListener("action", handleCopyPage);
   };
 }
 

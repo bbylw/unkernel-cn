@@ -1,19 +1,11 @@
 ---
-/**
- * ShortcutsToggle — lets a reader turn single-key shortcuts (`/`, `[`, `]`) off,
- * as WCAG 2.1.4 asks of page-wide single keys. Single keys bind page-wide only
- * while a page has this switch. Renders nothing when `src/lib/shortcuts.ts`
- * has no single-key shortcut. `compact` keeps the name for screen readers and
- * the tooltip, for a crowded bar such as the header.
- */
 import { isSingleKey, shortcutLabel } from "@cloudflare/nimbus-docs/client";
 import { cn } from "@/lib/cn";
 import { shortcuts } from "@/lib/shortcuts";
 import { Switch } from "@/components/ui/switch";
 import type { HTMLAttributes } from "astro/types";
 
-interface Props extends HTMLAttributes<"button"> {
-  /** Show only the switch, and its keys from `md` up. */
+interface Props extends HTMLAttributes<"label"> {
   compact?: boolean;
 }
 
@@ -26,7 +18,6 @@ const singles = Object.values(shortcuts).filter(isSingleKey).map(shortcutLabel);
     size="sm"
     checked
     data-nb-shortcuts-toggle
-    data-slot="shortcuts-toggle"
     title={compact ? "单键快捷键" : undefined}
     class={cn(
       "rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground",

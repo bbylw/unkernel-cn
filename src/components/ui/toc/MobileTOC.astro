@@ -1,16 +1,4 @@
 ---
-/**
- * MobileTOC — compact "jump to section" menu for narrow viewports.
- *
- * The desktop `TOC` rail only renders at `xl+` (right column). Below that
- * there's no on-this-page nav, so this native `<select>` fills the gap: it
- * sits under the page title, tracks the active heading via scroll-spy, and
- * jumps to a section on change.
- *
- * A native `<select>` whose options are the page headings, indented by depth.
- * The caret is an overlaid icon since native selects can't be styled, and the
- * client mirrors the active heading back into the select value.
- */
 import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
 import { cn } from "@/lib/cn";
 import type { HTMLAttributes } from "astro/types";
@@ -21,8 +9,8 @@ interface Props extends HTMLAttributes<"nav"> {
 }
 
 const { headings, class: className, ...attrs } = Astro.props;
-
-const hasHeadings = headings.length > 0;
+const visibleHeadings = headings.filter((h) => h.slug);
+const hasHeadings = visibleHeadings.length > 0;
 ---
 
 {
@@ -34,24 +22,38 @@ const hasHeadings = headings.length > 0;
       class={cn("relative", className)}
       {...attrs}
     >
-      <select
-        data-nb-mobile-toc-select
-        aria-label="跳到章节"
-        class="w-full appearance-none rounded-md border border-border bg-background py-2.5 ps-3 pe-9 text-sm font-medium text-foreground transition-colors hover:border-foreground/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-      >
-        <option value="_top">本页导航</option>
-        {headings.filter((heading) => heading.slug).map((heading) => (
-          <option value={heading.slug}>
-            {`${" ".repeat(Math.max(0, heading.depth - 2))}${heading.text}`}
-          </option>
-        ))}
-      </select>
-      <Icon
-        name="ph:caret-down"
-        aria-hidden="true"
-        class="pointer-events-none absolute end-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-       
-      />
+      <ui-select default-value="_top" data-nb-mobile-toc-select class="block w-full">
+        <ui-select-label class="sr-only">跳到章节</ui-select-label>
+        <ui-select-trigger class="block w-full">
+          <button
+            type="button"
+            class="flex w-full items-center justify-between gap-2 rounded-md border border-border bg-background py-2.5 ps-3 pe-3 text-sm font-medium text-foreground transition-colors hover:border-border-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <ui-select-value class="truncate"></ui-select-value>
+            <Icon name="ph:caret-down" aria-hidden="true" class="h-4 w-4 shrink-0 text-muted-foreground" />
+          </button>
+        </ui-select-trigger>
+        <ui-select-content
+          hidden
+          class="z-50 max-h-72 w-(--anchor-width) overflow-y-auto rounded-md border border-border bg-card p-1 shadow-lg"
+        >
+          <ui-select-item
+            value="_top"
+            class="flex cursor-pointer items-center justify-between rounded px-2.5 py-1.5 text-sm text-foreground hover:bg-accent data-highlighted:bg-accent data-selected:font-medium"
+          >
+            本页导航
+          </ui-select-item>
+          {visibleHeadings.map((heading) => (
+            <ui-select-item
+              value={heading.slug}
+              style={`padding-inline-start: calc(0.625rem + ${Math.max(0, heading.depth - 2)} * 0.75rem);`}
+              class="flex cursor-pointer items-center justify-between rounded pe-2.5 py-1.5 text-sm text-foreground hover:bg-accent data-highlighted:bg-accent data-selected:font-medium"
+            >
+              {heading.text}
+            </ui-select-item>
+          ))}
+        </ui-select-content>
+      </ui-select>
     </nav>
   )
 }

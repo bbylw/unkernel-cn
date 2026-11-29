@@ -2,53 +2,221 @@
 import BaseLayout from "@/layouts/BaseLayout.astro";
 import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
+import SearchTrigger from "@/components/ui/search/SearchTrigger.astro";
 
 const stats = [
-  { value: "70", unit: "ms", label: "内核到达 /init", note: "从 wasm 模块开始执行算起" },
-  { value: "0.3", unit: "s", label: "node 启动到 shell", note: "Alpine 提示符出现" },
-  { value: "170", unit: "ns", label: "getppid 系统调用", note: "原生 110 ns · qemu 1.7 µs" },
-  { value: "60", unit: "µs", label: "fork + exit + wait", note: "原生 70 µs · qemu 1.2 ms" },
+  { value: "70", unit: "ms", label: "内核到达 /init", note: "0.3 s 到 Alpine shell · 约 10 MB 下载" },
+  { value: "57", unit: "µs", label: "fork + exit + wait", note: "快于原生 73 µs · 领先 QEMU 20.7×" },
+  { value: "172", unit: "ns", label: "getppid / 64 B read", note: "原生 110–161 ns · 领先 QEMU 10–13×" },
+  { value: "160", unit: "MB/s", label: "Wasm JIT SHA-256", note: "AES-128-GCM ~100 MB/s · sort 快 2.3×" },
+];
+
+const terminalScenarios = [
+  {
+    value: "alpine",
+    label: "Alpine 启动",
+    file: "boot.mjs",
+    meta: "aarch64 · 48 MiB",
+    lines: [
+      { kind: "cmd", prompt: "$", text: "node boot.mjs" },
+      { kind: "time", time: "[ 0.000000]", text: "unkernel: Linux 7.x (wasm) #1 SMP aarch64" },
+      { kind: "time", time: "[ 0.070412]", text: "Freeing unused kernel memory" },
+      { kind: "time", time: "[ 0.301840]", text: "alpine: init done, ttyS0 ready" },
+      { kind: "ok", prompt: "alpine:~#", text: "uname -m" },
+      { kind: "out", text: "aarch64" },
+      { kind: "ok", prompt: "alpine:~#", text: "apk add python3" },
+      { kind: "out", text: "(1/24) Installing python3 ... OK" },
+    ],
+    footOk: "0.3 s 到达 shell · 48 MiB 客户机内存",
+    footMeta: "Ctrl-] 退出",
+  },
+  {
+    value: "gpu",
+    label: "GPU & Wayland",
+    file: "debian-gpu.sh",
+    meta: "WebGL2 + WebGPU",
+    lines: [
+      { kind: "ok", prompt: "user@debian:~$", text: "eglinfo -B -p gbm | grep 渲染器" },
+      { kind: "out", text: "OpenGL ES 渲染器: virgl (WebGL2)" },
+      { kind: "ok", prompt: "user@debian:~$", text: "vulkaninfo --summary | grep deviceName" },
+      { kind: "out", text: "deviceName = kwvk (WebGPU)" },
+      { kind: "ok", prompt: "user@debian:~$", text: "wland foot &" },
+      { kind: "time", time: "[wland]", text: "Wayland 合成器已接管页面窗口" },
+    ],
+    footOk: "WebGL2 + WebGPU · 原生 Wayland 窗口",
+    footMeta: "零拷贝纹理呈现",
+  },
+  {
+    value: "host",
+    label: "宿主融合",
+    file: "cli-mount.sh",
+    meta: "9p + vsock",
+    lines: [
+      { kind: "cmd", prompt: "$", text: "npx unkernel --mount .:/work --forward 8000:80" },
+      { kind: "time", time: "[9p/vsock]", text: "宿主目录已挂载至 /work" },
+      { kind: "time", time: "[vsock]", text: "127.0.0.1:8000 -> guest:80" },
+      { kind: "ok", prompt: "alpine:~#", text: "ls /work" },
+      { kind: "out", text: "package.json  src  unkernel.wasm" },
+    ],
+    footOk: "9p 挂载 + vsock 转发 · 不经网络",
+    footMeta: "宿主实时同步",
+  },
+  {
+    value: "smp",
+    label: "多核 & systemd",
+    file: "ubuntu-smp",
+    meta: "4 vCPU · Workers",
+    lines: [
+      { kind: "cmd", prompt: ">", text: "https://unkernel.dev/?cpus=4" },
+      { kind: "time", time: "[ 0.000000]", text: "smp: Bringing up secondary CPUs ... 4 CPUs online" },
+      { kind: "time", time: "[ 0.412000]", text: "systemd[1]: Reached target multi-user.target" },
+      { kind: "ok", prompt: "ubuntu:~#", text: "nproc" },
+      { kind: "out", text: "4" },
+    ],
+    footOk: "4 vCPU Web Workers · 并行约 3× 加速",
+    footMeta: "cgroups + namespaces",
+  },
+];
+
+const syscallBenchmarks = [
+  { name: "getppid 系统调用", unit: "ns", native: "110", unkernel: "172", qemuUser: "320", qemuSys: "1662", badge: "比 QEMU 快 9.7×" },
+  { name: "/dev/zero 读取 64 B", unit: "ns", native: "161", unkernel: "172", qemuUser: "481", qemuSys: "2247", badge: "比 QEMU 快 13.1×" },
+  { name: "管道写入 + 读取", unit: "ns", native: "417", unkernel: "482", qemuUser: "1032", qemuSys: "7256", badge: "比 QEMU 快 15.1×" },
+  { name: "fork + exit + wait", unit: "µs", native: "73", unkernel: "57", qemuUser: "537", qemuSys: "1178", badge: "快于原生 · 比 QEMU 快 20.7×", winNative: true },
+];
+
+const jitBenchmarks = [
+  { name: "ash 脚本循环", interp: "4.0 s", jit: "2.5 s", speedup: "1.6×" },
+  { name: "seq 100000 | sort -r", interp: "7.1 s", jit: "3.1 s", speedup: "2.3×" },
+  { name: "seq 250000 | gzip | gunzip", interp: "6.5 s", jit: "3.5 s", speedup: "1.9×" },
+];
+
+const comparison = [
+  { name: "unkernel", kernel: ["ok", "Linux 7.x，原生 wasm"], user: ["ok", "未修改的 aarch64，模拟执行"], mmu: ["ok", "真实 Sv48 页表"], hi: true },
+  { name: "整机模拟器（v86 / JSLinux / QEMU）", kernel: ["mid", "Linux，模拟执行"], user: ["ok", "未修改，模拟执行"], mmu: ["mid", "模拟"] },
+  { name: "系统调用模拟器", kernel: ["no", "无：运行时重实现系统调用"], user: ["ok", "未修改，模拟执行"], mmu: ["mid", "运行时自己的"] },
+  { name: "wasm POSIX 运行时（WASIX / WebContainers）", kernel: ["no", "无：运行时提供系统调用"], user: ["no", "为 wasm 重建，或用 JavaScript"], mmu: ["no", "无"] },
+  { name: "无 MMU 的 Linux（linux-wasm / WasmLinux）", kernel: ["ok", "Linux，原生 wasm"], user: ["no", "为 wasm 重建"], mmu: ["no", "无"] },
 ];
 
 const features = [
   {
     icon: "ph:cpu",
-    title: "真实的 MMU",
+    title: "真实 Sv48 MMU",
     body: "带页表的 arch/wasm：fork、mmap、写时复制、共享内存、线程与信号，行为与硬件一致——不是把程序限制在 vfork 的 NOMMU 移植。",
+    tags: ["arch/wasm", "fork", "mmap", "写时复制"],
   },
   {
     icon: "ph:hard-drives",
-    title: "Linux 自己的文件系统",
-    body: "ext4、overlayfs、tmpfs、loop 设备、FUSE 与 9p。根文件系统是只读镜像之上的 overlay，改动写入持久化的 ext4 数据盘。",
+    title: "Linux 原生文件系统",
+    body: "ext4、overlayfs、tmpfs、loop 设备、FUSE 与 9p。只读发行版镜像叠在写入层之下，改动持久化到 ext4 磁盘或浏览器 IndexedDB。",
+    tags: ["ext4", "overlayfs", "FUSE", "9p", "IndexedDB"],
   },
   {
     icon: "ph:globe",
-    title: "Linux 自己的 TCP/IP",
-    body: "内核里完整的协议栈，带 DHCP 和 DNS；经由宿主机的 socket 或 Wisp 代理接入互联网。",
+    title: "内核 TCP/IP 协议栈",
+    body: "Linux 内核里完整的网络栈，带 DHCP、DNS 与 TUN；Node 通过 directBackend() 直连宿主 socket，浏览器通过 Wisp 代理接入互联网。",
+    tags: ["DHCP", "DNS", "TUN", "Wisp", "directBackend"],
   },
   {
     icon: "ph:stack",
-    title: "足以启动 systemd",
-    body: "cgroups、namespaces、userfaultfd、fanotify 和 TUN，足以让 systemd 把 Ubuntu 26.10 启动到 multi-user.target。",
-  },
-  {
-    icon: "ph:monitor",
-    title: "屏幕、声音与设备",
-    body: "framebuffer、evdev 键盘/鼠标/触摸、ALSA 声音、AF_VSOCK、与宿主共享的内存，以及 guest GL 与 Vulkan。",
+    title: "容器原语与 systemd",
+    body: "完整支持 cgroups、namespaces、userfaultfd 与 fanotify，足以让 systemd 把 Ubuntu 26.10 完整启动到 multi-user.target。",
+    tags: ["cgroups", "namespaces", "userfaultfd", "fanotify"],
   },
   {
     icon: "ph:shield-check",
-    title: "原生 aarch64 用户态",
-    body: "ARMv8.0-A，带 FP、AdvSIMD、crypto、CRC32 与 LSE atomics，发行版二进制无需重新构建。",
+    title: "完整 ARMv8.0-A 用户态",
+    body: "支持 FP、AdvSIMD 与 AES、PMULL、SHA1/2/3/512、CRC32、LSE 原子扩展，发行版软件与 OpenSSL 硬件密码路径无需重编即可运行。",
+    tags: ["aarch64", "AdvSIMD", "AES / SHA", "LSE"],
+  },
+  {
+    icon: "ph:squares-four",
+    title: "多核 SMP 与 Web Worker",
+    body: "SMP 内核支持 cpus: 4，每个 CPU 独立运行在线程或 Web Worker 中，并行任务提速约 3 倍且完全不阻塞主线程事件循环。",
+    tags: ["cpus: 4", "~3× 并行", "主线程零阻塞"],
   },
 ];
 
-const comparison = [
-  { name: "unkernel", kernel: ["ok", "Linux，原生 wasm"], user: ["ok", "未修改的 aarch64，模拟执行"], mmu: ["ok", "真实页表"], hi: true },
-  { name: "整机模拟器", kernel: ["mid", "Linux，模拟执行"], user: ["ok", "未修改，模拟执行"], mmu: ["mid", "模拟"] },
-  { name: "系统调用模拟器", kernel: ["no", "无：运行时重实现系统调用"], user: ["ok", "未修改，模拟执行"], mmu: ["mid", "运行时自己的"] },
-  { name: "wasm 上的 POSIX 运行时", kernel: ["no", "无：运行时提供系统调用"], user: ["no", "为 wasm 重建，或用 JavaScript"], mmu: ["no", "无"] },
-  { name: "没有 MMU 的 Linux", kernel: ["ok", "Linux，原生 wasm"], user: ["no", "为 wasm 重建"], mmu: ["no", "无"] },
+const graphicsCards = [
+  {
+    eyebrow: "OpenGL 2.1 · GLES 3.0",
+    title: "OpenGL 与 virtio-gpu",
+    body: "原版 Debian Mesa 通过 virgl 驱动渲染到 /dev/dri/renderD128，由编译为 wasm 的 virglrenderer 在浏览器 WebGL2 上直接绘制帧，kmscube 与 glmark2-es2-drm 无需回读。",
+    code: "createKernel({ distro, gl: true, gpu: true, display: { width: 1280, height: 720 } })",
+  },
+  {
+    eyebrow: "Vulkan 1.2 · SPIR-V → WGSL",
+    title: "浏览器原生 Vulkan",
+    body: "基础系统内置 Vulkan 1.2 ICD（kwvk），通过 kwvk-naga.wasm 将 SPIR-V 着色器转为 WGSL 后提交到 WebGPU，支持 vkcube、vkmark、SDL GPU 与 GTK 4 Vulkan 渲染器。",
+    code: "createKernel({ distro, vk: true }) // 按需惰性加载渲染器",
+  },
+  {
+    eyebrow: "Wayland · evdev · ALSA",
+    title: "原生 Wayland 窗口与音画",
+    body: "wland 合成器在页面中直接从客户机内存读取像素，让 foot 等 Wayland 应用以独立桌面窗口呈现，并配齐 /dev/fb0、evdev 键鼠触摸与 ALSA 音频。",
+    code: "sudo apt-get install -y foot && wland foot",
+  },
+];
+
+const browserPresets = [
+  { label: "标准桌面", href: "https://unkernel.dev/" },
+  { label: "4 核 SMP", href: "https://unkernel.dev/?cpus=4" },
+  { label: "512 MiB 内存", href: "https://unkernel.dev/?mem=512" },
+  { label: "纯净无持久盘", href: "https://unkernel.dev/?data=0" },
+  { label: "离线无网络", href: "https://unkernel.dev/?net=0" },
+];
+
+const archLayers = [
+  {
+    value: "user",
+    label: "aarch64 用户态",
+    chip: "Alpine 3.24 · Debian 13",
+    title: "未修改的 ARMv8.0-A 发行版二进制",
+    summary: "直接运行官方仓库中的 apk 与 apt 软件包，无需为 wasm 重新编译。",
+    points: [
+      "完整覆盖 FP、AdvSIMD、CRC32、LSE atomics 与 AES/PMULL/SHA1/2/3/512 扩展。",
+      "Node、Python、OpenSSL、curl、Mesa 与 Vulkan 工具链全部原样运行。",
+      "支持非特权用户（uid 1000）与免密 sudo，权限模型与真实系统一致。",
+    ],
+  },
+  {
+    value: "kwemu",
+    label: "kwemu + Wasm JIT",
+    chip: "Zig · 2.5–3 亿条/秒",
+    title: "链接进内核的 aarch64 CPU 与两级执行引擎",
+    summary: "客户机代码块先解码为紧凑 op 解释执行，热点路径在运行时编译成独立 wasm 模块。",
+    points: [
+      "解码 op 解释器在 Node 下约每秒 2.5 亿到 3 亿条客户机指令。",
+      "Wasm JIT 输出与解释器逐位一致，OpenSSL AES-128-GCM 约 100 MB/s、SHA-256 约 160 MB/s。",
+      "kwemu 直接遍历内核自己的 Sv48 页表，不维护平行内存模型。",
+    ],
+  },
+  {
+    value: "kernel",
+    label: "Linux 7.x 内核",
+    chip: "原生 wasm · JSPI",
+    title: "直接编译为 WebAssembly 的真实内核",
+    summary: "系统调用、调度器、缺页、ext4 与 TCP/IP 均以原生 wasm 执行。",
+    points: [
+      "程序发起系统调用时，kwemu 直接返回内核函数，零 trap 模拟开销。",
+      "借助 JSPI（WebAssembly.Suspending）获得可挂起、可恢复的真实内核调用栈。",
+      "支持多核 SMP，每个 CPU 运行在独立线程或 Web Worker 中共享同一内存。",
+    ],
+  },
+  {
+    value: "drivers",
+    label: "5 大半虚拟化驱动",
+    chip: "kwblk · kwnet · kwvsock",
+    title: "与 JavaScript 宿主直连的轻量设备层",
+    summary: "所有磁盘、网络、图形、挂载与共享内存都通过精简半虚拟化驱动与宿主通信。",
+    points: [
+      "kwblk：支持本地 ext4 镜像、HTTP(S) Range 惰性读取与浏览器 IndexedDB 持久盘。",
+      "kwnet：经 Node directBackend() 或 Wisp 代理连接互联网。",
+      "kwfb / kwinput / kwsnd：帧缓冲、evdev 输入、ALSA 音频，以及 virtio-gpu / kwvk。",
+      "kwvsock & kwshm：9p 宿主目录挂载、vm.fetch()、vm.connect() 与 /dev/shm 零拷贝视图。",
+    ],
+  },
 ];
 
 const capabilities = [
@@ -56,10 +224,205 @@ const capabilities = [
   { label: "网络", href: "/sdk/network", desc: "宿主 socket 或 Wisp 代理" },
   { label: "磁盘与持久化", href: "/sdk/disks", desc: "ext4、http(s) 镜像、数据盘" },
   { label: "挂载宿主文件", href: "/sdk/mounts", desc: "对象树、MemoryFs、nodeFs" },
-  { label: "vsock 与共享内存", href: "/sdk/vsock", desc: "不经网络的字节流" },
-  { label: "显示、声音与 GL", href: "/sdk/display", desc: "framebuffer、evdev、ALSA" },
-  { label: "Worker 与 SMP", href: "/sdk/worker", desc: "把内核移出主线程" },
-  { label: "启动选项", href: "/sdk/options", desc: "检测支持、挑选内核" },
+  { label: "vsock 与共享内存", href: "/sdk/vsock", desc: "不经网络的字节流与 /dev/shm" },
+  { label: "显示、声音与 GL", href: "/sdk/display", desc: "framebuffer、WebGL2 与 WebGPU" },
+  { label: "Worker 与 SMP", href: "/sdk/worker", desc: "把内核移出主线程，多核运行" },
+  { label: "启动选项", href: "/sdk/options", desc: "检测 JSPI 支持、挑选内核" },
+];
+
+const sdkExamples = [
+  {
+    value: "boot",
+    label: "启动",
+    file: "boot.mjs",
+    runtime: "Node / Browser",
+    raw: `import { createKernel, fetchDistro } from "unkernel";
+
+const vm = await createKernel({
+  distro: await fetchDistro("alpine"),
+});
+
+vm.onOutput((b) => process.stdout.write(b));
+vm.write("uname -a; poweroff\\n");
+
+const { code, kind } = await vm.exited; // 0, "halt"`,
+    lines: [
+      `<span class="c-key">import</span> { createKernel, fetchDistro } <span class="c-key">from</span> <span class="c-str">"unkernel"</span>;`,
+      ``,
+      `<span class="c-key">const</span> vm = <span class="c-key">await</span> <span class="c-fn">createKernel</span>({`,
+      `  distro: <span class="c-key">await</span> <span class="c-fn">fetchDistro</span>(<span class="c-str">"alpine"</span>),`,
+      `});`,
+      ``,
+      `vm.<span class="c-fn">onOutput</span>((b) =&gt; process.stdout.<span class="c-fn">write</span>(b));`,
+      `vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\\n"</span>);`,
+      ``,
+      `<span class="c-key">const</span> { code, kind } = <span class="c-key">await</span> vm.exited; <span class="c-com">// 0, "halt"</span>`,
+    ],
+  },
+  {
+    value: "programs",
+    label: "exec & pty",
+    file: "programs.mjs",
+    runtime: "Pipes & PTY",
+    raw: `const { stdout } = await vm.exec("sha256sum", [], { input: "hello" });
+
+const sh = await vm.spawn(); // 独立 pty 上的登录 shell
+sh.output.pipeTo(new WritableStream({ write: (b) => process.stdout.write(b) }));
+await sh.write("cat /etc/alpine-release; exit\\n");
+
+const gz = await vm.spawn("gzip", ["-c"], { pty: false }); // Web Streams 管道
+await new Response("hello\\n").body.pipeTo(gz.stdin);`,
+    lines: [
+      `<span class="c-key">const</span> { stdout } = <span class="c-key">await</span> vm.<span class="c-fn">exec</span>(<span class="c-str">"sha256sum"</span>, [], { input: <span class="c-str">"hello"</span> });`,
+      ``,
+      `<span class="c-key">const</span> sh = <span class="c-key">await</span> vm.<span class="c-fn">spawn</span>(); <span class="c-com">// 独立 pty 上的登录 shell</span>`,
+      `sh.output.<span class="c-fn">pipeTo</span>(<span class="c-key">new</span> <span class="c-fn">WritableStream</span>({ write: (b) =&gt; process.stdout.<span class="c-fn">write</span>(b) }));`,
+      `<span class="c-key">await</span> sh.<span class="c-fn">write</span>(<span class="c-str">"cat /etc/alpine-release; exit\\n"</span>);`,
+      ``,
+      `<span class="c-key">const</span> gz = <span class="c-key">await</span> vm.<span class="c-fn">spawn</span>(<span class="c-str">"gzip"</span>, [<span class="c-str">"-c"</span>], { pty: <span class="c-key">false</span> }); <span class="c-com">// Web Streams</span>`,
+      `<span class="c-key">await</span> <span class="c-key">new</span> <span class="c-fn">Response</span>(<span class="c-str">"hello\\n"</span>).body.<span class="c-fn">pipeTo</span>(gz.stdin);`,
+    ],
+  },
+  {
+    value: "mounts",
+    label: "宿主挂载",
+    file: "mounts.mjs",
+    runtime: "9p over vsock",
+    raw: `import { createKernel, MemoryFs, nodeFs } from "unkernel";
+
+const mem = new MemoryFs();
+mem.onChange((c) => console.log(c.type, c.path));
+
+const vm = await createKernel({
+  mounts: {
+    "/mnt/host": { "hello.txt": "hi", "now.txt": () => Date() },
+    "/mnt/mem": mem,
+  },
+});
+await vm.mount("/work", nodeFs("."), { readOnly: true });`,
+    lines: [
+      `<span class="c-key">import</span> { createKernel, MemoryFs, nodeFs } <span class="c-key">from</span> <span class="c-str">"unkernel"</span>;`,
+      ``,
+      `<span class="c-key">const</span> mem = <span class="c-key">new</span> <span class="c-fn">MemoryFs</span>();`,
+      `mem.<span class="c-fn">onChange</span>((c) =&gt; console.<span class="c-fn">log</span>(c.type, c.path));`,
+      ``,
+      `<span class="c-key">const</span> vm = <span class="c-key">await</span> <span class="c-fn">createKernel</span>({`,
+      `  mounts: {`,
+      `    <span class="c-str">"/mnt/host"</span>: { <span class="c-str">"hello.txt"</span>: <span class="c-str">"hi"</span>, <span class="c-str">"now.txt"</span>: () =&gt; <span class="c-fn">Date</span>() },`,
+      `    <span class="c-str">"/mnt/mem"</span>: mem,`,
+      `  },`,
+      `});`,
+      `<span class="c-key">await</span> vm.<span class="c-fn">mount</span>(<span class="c-str">"/work"</span>, <span class="c-fn">nodeFs</span>(<span class="c-str">"."</span>), { readOnly: <span class="c-key">true</span> });`,
+    ],
+  },
+  {
+    value: "ipc",
+    label: "vsock & shm",
+    file: "ipc.mjs",
+    runtime: "Zero-copy IPC",
+    raw: `// 经 vsock 直接请求客户机里的 HTTP 服务器，无需开启网络
+const res = await vm.fetch("http://localhost:8000/");
+console.log(await res.text());
+
+// 通过 /dev/shm 实现零拷贝内存视图共享
+const vm2 = await createKernel({ shm: true });
+await vm2.exec("sh", ["-c", "printf result > /dev/shm/output"]);
+const output = await vm2.shm.open("output");
+const views = output.views(); // 零拷贝访问`,
+    lines: [
+      `<span class="c-com">// 经 vsock 直接请求客户机里的 HTTP 服务器，无需开启网络</span>`,
+      `<span class="c-key">const</span> res = <span class="c-key">await</span> vm.<span class="c-fn">fetch</span>(<span class="c-str">"http://localhost:8000/"</span>);`,
+      `console.<span class="c-fn">log</span>(<span class="c-key">await</span> res.<span class="c-fn">text</span>());`,
+      ``,
+      `<span class="c-com">// 通过 /dev/shm 实现零拷贝内存视图共享</span>`,
+      `<span class="c-key">const</span> vm2 = <span class="c-key">await</span> <span class="c-fn">createKernel</span>({ shm: <span class="c-key">true</span> });`,
+      `<span class="c-key">await</span> vm2.<span class="c-fn">exec</span>(<span class="c-str">"sh"</span>, [<span class="c-str">"-c"</span>, <span class="c-str">"printf result &gt; /dev/shm/output"</span>]);`,
+      `<span class="c-key">const</span> output = <span class="c-key">await</span> vm2.shm.<span class="c-fn">open</span>(<span class="c-str">"output"</span>);`,
+      `<span class="c-key">const</span> views = output.<span class="c-fn">views</span>(); <span class="c-com">// 零拷贝访问</span>`,
+    ],
+  },
+  {
+    value: "gpu",
+    label: "GPU & 多核",
+    file: "gpu-smp.mjs",
+    runtime: "WebGL2 / WebGPU",
+    raw: `const vm = await createKernel({
+  worker: true,
+  cpus: 4,
+  distro: "/distros/debian.erofs",
+  gl: true,
+  gpu: true,
+  vk: true,
+  display: { width: 1280, height: 720 },
+});`,
+    lines: [
+      `<span class="c-key">const</span> vm = <span class="c-key">await</span> <span class="c-fn">createKernel</span>({`,
+      `  worker: <span class="c-key">true</span>,`,
+      `  cpus: 4,`,
+      `  distro: <span class="c-str">"/distros/debian.erofs"</span>,`,
+      `  gl: <span class="c-key">true</span>,`,
+      `  gpu: <span class="c-key">true</span>,`,
+      `  vk: <span class="c-key">true</span>,`,
+      `  display: { width: 1280, height: 720 },`,
+      `});`,
+    ],
+  },
+];
+
+const cliPresets = [
+  {
+    value: "alpine",
+    label: "Alpine",
+    cmd: "npx unkernel",
+    out: "alpine:~# apk add git && git --version",
+  },
+  {
+    value: "debian",
+    label: "Debian 13",
+    cmd: "npx unkernel --distro debian",
+    out: "user@debian:~$ sudo apt-get update && apt-get install -y curl",
+  },
+  {
+    value: "dev",
+    label: "挂载与转发",
+    cmd: "npx unkernel --mount .:/work --forward 8000:80",
+    out: "[vsock] 127.0.0.1:8000 -> guest:80 · /work 已就绪",
+  },
+  {
+    value: "media",
+    label: "持久化+音画",
+    cmd: "npx unkernel --data my-data.img --display --sound",
+    out: "[kwdata] 改动写入 my-data.img · /dev/fb0 与 ALSA 已挂载",
+  },
+  {
+    value: "script",
+    label: "脚本测试",
+    cmd: "npx unkernel --timeout 60 --input '{8}uname -a\\n{2}poweroff\\n'",
+    out: "[exit 0] Linux (none) 7.x #1 SMP aarch64 GNU/Linux",
+  },
+];
+
+const faqItems = [
+  {
+    value: "why-aarch64",
+    title: "为什么内核编译为 wasm，用户态却运行 aarch64 二进制？",
+    body: "将内核编译为原生 wasm 让系统调用、fork、缺页、ext4 与 TCP/IP 避开整机模拟开销；而用户态保持未修改的 ARMv8.0-A（aarch64），让 Alpine 3.24 与 Debian 13 完整软件仓库无需为 wasm 重新编译就能直接运行，并由 kwemu + Wasm JIT 加速热点代码。",
+  },
+  {
+    value: "why-jspi",
+    title: "为什么需要 JSPI，受支持的运行环境有哪些？",
+    body: "Linux 内核在执行系统调用或等待 I/O 时需要挂起并恢复调用栈。unkernel 使用 WebAssembly.Suspending（JSPI）赋予内核真实的异步挂起栈，因此需要 Node 24+、Chrome / Edge 137+、Firefox 153+、macOS Safari 27+ 或 iOS / iPadOS 27 上的任意浏览器。",
+  },
+  {
+    value: "browser-net-storage",
+    title: "浏览器里的网络、持久磁盘和 Wayland 窗口是怎么实现的？",
+    body: "浏览器无法直接打开原始 TCP socket，因此客户机网络通过 Wisp 代理（wss://）转发；发行版镜像通过 HTTP Range 请求惰性按需读取，用户改动保存在 IndexedDB 持久数据盘；Wayland 窗口由页面内的 wland 合成器直接从客户机内存读取像素，配合 virglrenderer（WebGL2）与 kwvk（WebGPU）实现硬件加速。",
+  },
+  {
+    value: "limits",
+    title: "目前有哪些已知的工程边界？",
+    body: "纯计算密集型任务仍明显落后原生（例如 apk search 主索引约 0.8 s，apk add python3 约 3.4 s）；暂不支持 IPv6、除网关外的 ICMP 以及页面内的入站连接（改用 vm.fetch() / vm.connect() / --forward 经 vsock 访问）；通过 Wisp 代理时暂不传播 TCP 半关闭（SHUT_WR）；仅在开启跨源隔离的浏览器页面中支持多 CPU（cpus > 1）。",
+  },
 ];
 
 const mark = { ok: "✓", mid: "~", no: "×" } as const;
@@ -67,7 +430,7 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
 
 <BaseLayout
   title="真正的 Linux 内核，跑在 WebAssembly 里"
-  description="unkernel 把 Linux 7.x 编译成单个 wasm 模块，以真实 MMU 运行未经修改的 aarch64 程序。约 10 MB，0.3 秒进入 shell。"
+  description="unkernel 把 Linux 7.x 编译成单个 wasm 模块，以真实 Sv48 MMU、Wasm JIT、WebGL2/WebGPU 与多核 Worker 运行未经修改的 aarch64 程序。"
 >
   <div class="lp">
     <header class="lp-header">
@@ -78,22 +441,63 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
           <span class="lp-chip-zh">中文</span>
         </a>
 
-        <nav class="hidden items-center gap-7 md:flex" aria-label="主导航">
-          <a class="lp-navlink" href="#why">为什么</a>
+        <nav class="hidden items-center gap-6 md:flex" aria-label="主导航">
+          <a class="lp-navlink" href="#benchmarks">性能实测</a>
+          <a class="lp-navlink" href="#capabilities">内核能力</a>
+          <a class="lp-navlink" href="#graphics">图形桌面</a>
           <a class="lp-navlink" href="#how">工作原理</a>
           <a class="lp-navlink" href="#sdk">SDK</a>
           <a class="lp-navlink" href="/introduction/">文档</a>
         </nav>
 
         <div class="flex items-center gap-2">
-          <a class="lp-navlink mr-1 hidden sm:inline" href="https://github.com/pithings/unkernel" target="_blank" rel="noopener">
+          <SearchTrigger />
+          <a class="lp-navlink mr-1 hidden lg:inline" href="https://github.com/pithings/unkernel" target="_blank" rel="noopener">
             GitHub
           </a>
-          <ThemeToggle aria-label="切换深色模式" class="lp-toggle" />
-          <a class="lp-btn lp-btn-solid lp-btn-sm" href="/introduction/">
+          <ThemeToggle class="lp-toggle" />
+          <a class="lp-btn lp-btn-solid lp-btn-sm hidden sm:inline-flex" href="/introduction/">
             阅读文档
             <Icon name="ph:arrow-right" class="h-3.5 w-3.5" />
           </a>
+          <ui-drawer data-lp-drawer side="end" class="md:hidden">
+            <ui-drawer-trigger>
+              <button
+                type="button"
+                aria-label="打开页面导航"
+                class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+              >
+                <Icon name="ph:list" class="h-5 w-5" />
+              </button>
+            </ui-drawer-trigger>
+            <ui-drawer-backdrop hidden class="fixed inset-0 z-50 bg-black/40"></ui-drawer-backdrop>
+            <ui-drawer-content
+              hidden
+              class="fixed inset-y-0 end-0 z-50 flex h-full w-72 max-w-[85vw] flex-col border-s border-border bg-card p-5 shadow-lg"
+            >
+              <div class="flex items-center justify-between border-b border-border pb-3">
+                <ui-drawer-title class="text-sm font-semibold text-foreground">页面导航</ui-drawer-title>
+                <ui-drawer-close>
+                  <button
+                    type="button"
+                    aria-label="关闭页面导航"
+                    class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                  >
+                    <Icon name="ph:x" class="h-5 w-5" />
+                  </button>
+                </ui-drawer-close>
+              </div>
+              <nav aria-label="移动端导航" class="mt-4 flex flex-col gap-1">
+                <a class="rounded-md px-3 py-2 text-sm text-foreground no-underline hover:bg-accent" href="#benchmarks" data-lp-drawer-link>性能实测</a>
+                <a class="rounded-md px-3 py-2 text-sm text-foreground no-underline hover:bg-accent" href="#capabilities" data-lp-drawer-link>内核能力</a>
+                <a class="rounded-md px-3 py-2 text-sm text-foreground no-underline hover:bg-accent" href="#graphics" data-lp-drawer-link>图形桌面</a>
+                <a class="rounded-md px-3 py-2 text-sm text-foreground no-underline hover:bg-accent" href="#how" data-lp-drawer-link>工作原理</a>
+                <a class="rounded-md px-3 py-2 text-sm text-foreground no-underline hover:bg-accent" href="#sdk" data-lp-drawer-link>SDK</a>
+                <a class="rounded-md px-3 py-2 text-sm text-foreground no-underline hover:bg-accent" href="/introduction/">阅读文档</a>
+                <a class="rounded-md px-3 py-2 text-sm text-foreground no-underline hover:bg-accent" href="https://github.com/pithings/unkernel" target="_blank" rel="noopener">GitHub</a>
+              </nav>
+            </ui-drawer-content>
+          </ui-drawer>
         </div>
       </div>
     </header>
@@ -101,18 +505,18 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
     <main id="main-content">
       <section class="relative overflow-hidden">
         <div class="lp-grid" aria-hidden="true"></div>
-        <div class="relative mx-auto grid max-w-[1120px] grid-cols-1 items-center gap-14 px-5 pb-20 pt-14 sm:px-8 lg:grid-cols-[1.02fr_0.98fr] lg:gap-14 lg:pb-24 lg:pt-20">
-          <div class="lp-hero-copy">
+        <div class="relative mx-auto grid max-w-[1120px] grid-cols-1 items-center gap-12 px-5 pb-20 pt-14 sm:px-8 lg:grid-cols-[0.98fr_1.02fr] lg:gap-12 lg:pb-24 lg:pt-20">
+          <div class="lp-hero-copy min-w-0">
             <p class="lp-eyebrow">
               <span class="lp-dot-live" aria-hidden="true"></span>
-              Linux 7.x · aarch64 · WebAssembly
+              Linux 7.x · Sv48 MMU · Wasm JIT · aarch64
             </p>
             <h1 class="lp-h1">
               真正的 Linux 内核，<br />
               <span class="lp-h1-accent">跑在 WebAssembly 里。</span>
             </h1>
             <p class="lp-hero-sub">
-              不是整机模拟，也不是另写一套系统调用。unkernel 把 Linux 7.x 编译成单个 wasm 模块，以真实 MMU 运行未经修改的 aarch64 程序。
+              不是整机模拟，也不是另写一套系统调用。unkernel 把 Linux 7.x 编译成单个 wasm 模块，以真实 MMU、Wasm JIT、WebGL2 / WebGPU 与多核 Worker 运行未经修改的 aarch64 程序。
             </p>
             <div class="mt-8 flex flex-wrap items-center gap-3">
               <a class="lp-btn lp-btn-solid" href="https://unkernel.dev/" target="_blank" rel="noopener">
@@ -125,36 +529,51 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
               </a>
             </div>
             <p class="mt-6 font-mono text-[11px] tracking-[0.04em] lp-faint">
-              约 10 MB 下载 · 零依赖 TypeScript SDK · MIT
+              约 10 MB 下载 · 0.3 s 启动 · 零依赖 TypeScript SDK · MIT / GPL-2.0
             </p>
           </div>
 
-          <div class="relative">
-            <figure class="lp-term" aria-label="在 Node 中启动 unkernel 的启动日志示例">
-              <figcaption class="lp-term-bar">
+          <div class="relative min-w-0">
+            <ui-tabs default-value="alpine" data-lp-tabs class="lp-term block">
+              <div class="lp-term-bar">
                 <span class="lp-term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                <span class="lp-term-title">boot.mjs</span>
-                <span class="lp-term-meta">aarch64 · wasm</span>
-              </figcaption>
-              <div class="lp-term-body">
-                <p class="lp-line"><span class="lp-line-prompt">$</span> node boot.mjs</p>
-                <p class="lp-line"><span class="lp-line-time">[ 0.000000]</span> unkernel: Linux 7.x (wasm) #1 SMP aarch64</p>
-                <p class="lp-line"><span class="lp-line-time">[ 0.070412]</span> Freeing unused kernel memory</p>
-                <p class="lp-line"><span class="lp-line-time">[ 0.301840]</span> alpine: init done, ttyS0 ready</p>
-                <p class="lp-line"><span class="lp-line-ok">alpine:~#</span> uname -m</p>
-                <p class="lp-line">aarch64</p>
-                <p class="lp-line"><span class="lp-line-ok">alpine:~#</span> <span class="lp-caret" aria-hidden="true"></span></p>
+                <ui-tabs-list aria-label="终端场景示例" class="lp-dark-tablist">
+                  {terminalScenarios.map((s) => (
+                    <ui-tabs-tab value={s.value}>
+                      <button type="button" class="lp-dark-tab">{s.label}</button>
+                    </ui-tabs-tab>
+                  ))}
+                </ui-tabs-list>
               </div>
-              <div class="lp-term-foot">
-                <span class="lp-term-foot-ok"><i aria-hidden="true"></i>0.3 s 到达 shell</span>
-                <span>Ctrl-] 退出</span>
-              </div>
-            </figure>
+              {terminalScenarios.map((s, i) => (
+                <ui-tabs-panel value={s.value} hidden={i !== 0} class="block">
+                  <div class="lp-term-subbar">
+                    <span class="lp-term-title">{s.file}</span>
+                    <span class="lp-term-meta">{s.meta}</span>
+                  </div>
+                  <div class="lp-term-body">
+                    {s.lines.map((line) => (
+                      <p class="lp-line">
+                        {line.kind === "cmd" && <><span class="lp-line-prompt">{line.prompt}</span> {line.text}</>}
+                        {line.kind === "time" && <><span class="lp-line-time">{line.time}</span> {line.text}</>}
+                        {line.kind === "ok" && <><span class="lp-line-ok">{line.prompt}</span> {line.text}</>}
+                        {line.kind === "out" && line.text}
+                      </p>
+                    ))}
+                    <p class="lp-line"><span class="lp-line-ok">_</span><span class="lp-caret" aria-hidden="true"></span></p>
+                  </div>
+                  <div class="lp-term-foot">
+                    <span class="lp-term-foot-ok"><i aria-hidden="true"></i>{s.footOk}</span>
+                    <span>{s.footMeta}</span>
+                  </div>
+                </ui-tabs-panel>
+              ))}
+            </ui-tabs>
           </div>
         </div>
       </section>
 
-      <section aria-label="性能数据" class="border-y" style="border-color: var(--lp-hair);">
+      <section aria-label="核心性能指标" class="border-y" style="border-color: var(--lp-hair);">
         <dl class="mx-auto grid max-w-[1120px] grid-cols-2 px-5 sm:px-8 lg:grid-cols-4">
           {stats.map((s, i) => (
             <div class:list={["lp-stat", i > 0 && "lp-stat-b"]}>
@@ -168,57 +587,151 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
         </dl>
       </section>
 
-      <section id="why" class="lp-section scroll-mt-20">
+      <section id="benchmarks" class="lp-section scroll-mt-20">
         <div class="lp-wrap">
           <div class="lp-section-head">
-            <p class="lp-eyebrow">为什么快</p>
-            <h2 class="lp-h2">同一份 Linux 代码，<br class="hidden sm:block" />不是对它的模仿。</h2>
+            <p class="lp-eyebrow">性能实测与对比</p>
+            <h2 class="lp-h2">系统调用接近原生，<br class="hidden sm:block" />fork 甚至比原生更快。</h2>
             <p class="lp-lead">
-              进程启动、系统调用、缺页、文件与网络 I/O——让系统显得慢的路径大多在内核里。unkernel 让这条路径以 wasm 的速度运行，因为内核确实是编译出来的。
+              进程启动、系统调用、缺页、文件与网络 I/O——让系统显得慢的路径大多在内核里。unkernel 让内核以 wasm 速度执行，并用 Wasm JIT 编译热点 aarch64 指令。
             </p>
           </div>
 
-          <div class="lp-table-wrap">
-            <table class="lp-table">
-              <caption class="sr-only">unkernel 与其他「浏览器里的 Linux」方案的对比</caption>
-              <thead>
-                <tr>
-                  <th scope="col">方案</th>
-                  <th scope="col">内核</th>
-                  <th scope="col">用户态</th>
-                  <th scope="col">MMU</th>
-                </tr>
-              </thead>
-              <tbody>
-                {comparison.map((row) => (
-                  <tr data-hi={row.hi ? "" : undefined}>
-                    <th scope="row">
-                      {row.hi ? <span class="lp-table-name">{row.name}</span> : row.name}
-                    </th>
-                    <td><span class:list={["lp-mark", `lp-mark-${row.kernel[0]}`]} aria-hidden="true">{mark[row.kernel[0] as keyof typeof mark]}</span>{row.kernel[1]}</td>
-                    <td><span class:list={["lp-mark", `lp-mark-${row.user[0]}`]} aria-hidden="true">{mark[row.user[0] as keyof typeof mark]}</span>{row.user[1]}</td>
-                    <td><span class:list={["lp-mark", `lp-mark-${row.mmu[0]}`]} aria-hidden="true">{mark[row.mmu[0] as keyof typeof mark]}</span>{row.mmu[1]}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p class="lp-swipe" aria-hidden="true">左右滑动查看完整对比 →</p>
-          <p class="lp-legend">
-            <span><i class="lp-mark lp-mark-ok">✓</i>原生或未修改</span>
-            <span><i class="lp-mark lp-mark-mid">~</i>模拟 / 有损</span>
-            <span><i class="lp-mark lp-mark-no">×</i>不支持</span>
-          </p>
+          <ui-tabs default-value="syscalls" data-lp-tabs class="block">
+            <ui-tabs-list aria-label="性能与对比视图" class="lp-light-tablist mb-6">
+              <ui-tabs-tab value="syscalls"><button type="button" class="lp-light-tab">系统调用 &amp; fork</button></ui-tabs-tab>
+              <ui-tabs-tab value="jit"><button type="button" class="lp-light-tab">Wasm JIT &amp; 密码加速</button></ui-tabs-tab>
+              <ui-tabs-tab value="compare"><button type="button" class="lp-light-tab">方案架构对比</button></ui-tabs-tab>
+            </ui-tabs-list>
+
+            <ui-tabs-panel value="syscalls" class="block">
+              <div class="lp-table-wrap">
+                <table class="lp-table">
+                  <caption class="sr-only">Node 下各方案系统调用与 fork 耗时对比</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">操作路径</th>
+                      <th scope="col">unkernel</th>
+                      <th scope="col">原生 Linux</th>
+                      <th scope="col">qemu-user</th>
+                      <th scope="col">qemu-system</th>
+                      <th scope="col">相对优势</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {syscallBenchmarks.map((row) => (
+                      <tr data-hi="">
+                        <th scope="row">{row.name}</th>
+                        <td><strong class="lp-bench-num">{row.unkernel} {row.unit}</strong></td>
+                        <td>{row.native} {row.unit}</td>
+                        <td>{row.qemuUser} {row.unit}</td>
+                        <td>{row.qemuSys} {row.unit}</td>
+                        <td><span class:list={["lp-bench-badge", row.winNative && "lp-bench-badge-win"]}>{row.badge}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p class="mt-4 font-mono text-[11px] lp-faint">
+                测于 Node 环境（2026-11-14）。数值越小越好；fork + exit + wait 实测 57 µs，快于原生 73 µs。
+              </p>
+            </ui-tabs-panel>
+
+            <ui-tabs-panel value="jit" hidden class="block">
+              <div class="grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
+                <div class="lp-jit-card">
+                  <p class="lp-card-kicker">热点 aarch64 → Wasm JIT（Node 实测，2026-11-18）</p>
+                  <div class="mt-5 space-y-5">
+                    {jitBenchmarks.map((item) => (
+                      <div class="lp-jit-row">
+                        <div class="flex items-baseline justify-between gap-2">
+                          <code class="lp-jit-cmd">{item.name}</code>
+                          <span class="lp-bench-badge">JIT 提速 {item.speedup}</span>
+                        </div>
+                        <div class="mt-2 grid grid-cols-2 gap-3 font-mono text-xs">
+                          <div class="lp-jit-box">
+                            <span class="lp-faint">仅解释器</span>
+                            <strong class="block text-sm mt-0.5">{item.interp}</strong>
+                          </div>
+                          <div class="lp-jit-box lp-jit-box-hi">
+                            <span class="lp-iris-text">启用 JIT</span>
+                            <strong class="block text-sm mt-0.5">{item.jit}</strong>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div class="lp-jit-card flex flex-col justify-between">
+                  <div>
+                    <p class="lp-card-kicker">ARMv8 Crypto 指令直译 wasm SIMD</p>
+                    <h3 class="mt-3 text-lg font-bold">OpenSSL 硬件路径原样跑通</h3>
+                    <p class="mt-2 text-[13px] leading-[1.85] lp-body">
+                      热点用户态代码（包括 OpenSSL 使用的 AES、PMULL 与 SHA 指令）在运行时动态编译为 wasm 模块，输出与解释器逐位一致。
+                    </p>
+                  </div>
+                  <div class="mt-6 grid grid-cols-2 gap-3">
+                    <div class="lp-crypto-stat">
+                      <span class="font-mono text-[10px] lp-faint">AES-128-GCM</span>
+                      <strong class="mt-1 block font-mono text-2xl">~100 <span class="text-xs lp-iris-text">MB/s</span></strong>
+                    </div>
+                    <div class="lp-crypto-stat">
+                      <span class="font-mono text-[10px] lp-faint">SHA-256</span>
+                      <strong class="mt-1 block font-mono text-2xl">~160 <span class="text-xs lp-iris-text">MB/s</span></strong>
+                    </div>
+                  </div>
+                  <p class="mt-5 text-[11.5px] leading-relaxed lp-faint">
+                    诚实边界：纯计算密集型任务仍明显落后原生（主索引 `apk search` 约 0.8 s，`apk add python3` 约 3.4 s）。
+                  </p>
+                </div>
+              </div>
+            </ui-tabs-panel>
+
+            <ui-tabs-panel value="compare" hidden class="block">
+              <div class="lp-table-wrap">
+                <table class="lp-table">
+                  <caption class="sr-only">unkernel 与其他浏览器里的 Linux 方案对比</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">方案</th>
+                      <th scope="col">内核</th>
+                      <th scope="col">用户态</th>
+                      <th scope="col">MMU</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {comparison.map((row) => (
+                      <tr data-hi={row.hi ? "" : undefined}>
+                        <th scope="row">
+                          {row.hi ? <span class="lp-table-name">{row.name}</span> : row.name}
+                        </th>
+                        <td><span class:list={["lp-mark", `lp-mark-${row.kernel[0]}`]} aria-hidden="true">{mark[row.kernel[0] as keyof typeof mark]}</span>{row.kernel[1]}</td>
+                        <td><span class:list={["lp-mark", `lp-mark-${row.user[0]}`]} aria-hidden="true">{mark[row.user[0] as keyof typeof mark]}</span>{row.user[1]}</td>
+                        <td><span class:list={["lp-mark", `lp-mark-${row.mmu[0]}`]} aria-hidden="true">{mark[row.mmu[0] as keyof typeof mark]}</span>{row.mmu[1]}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p class="lp-swipe" aria-hidden="true">左右滑动查看完整对比 →</p>
+              <p class="lp-legend">
+                <span><i class="lp-mark lp-mark-ok">✓</i>原生或未修改</span>
+                <span><i class="lp-mark lp-mark-mid">~</i>模拟 / 有损</span>
+                <span><i class="lp-mark lp-mark-no">×</i>不支持</span>
+              </p>
+            </ui-tabs-panel>
+          </ui-tabs>
         </div>
       </section>
 
-      <section id="features" class="lp-section pt-0 scroll-mt-20">
+      <section id="capabilities" class="lp-section pt-0 scroll-mt-20">
         <div class="lp-wrap">
           <div class="lp-section-head">
             <p class="lp-eyebrow">一个真正的内核</p>
             <h2 class="lp-h2">程序依赖什么，<br class="hidden sm:block" />它就有什么。</h2>
             <p class="lp-lead">
-              从 /proc、epoll 到 cgroups 和 overlayfs，行为与服务器上一致，因为运行的是同一份代码。
+              从 /proc、epoll 到 cgroups、overlayfs 与多核调度，行为与服务器上一致，因为运行的是同一份 Linux 7.x 代码。
             </p>
           </div>
           <ul class="lp-features">
@@ -228,83 +741,125 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
                 <Icon name={f.icon} class="lp-feature-icon" />
                 <h3>{f.title}</h3>
                 <p>{f.body}</p>
+                <div class="mt-4 flex flex-wrap gap-1.5">
+                  {f.tags.map((tag) => (
+                    <span class="lp-tag">{tag}</span>
+                  ))}
+                </div>
               </li>
             ))}
           </ul>
         </div>
       </section>
 
-      <section id="how" class="lp-section lp-section-tint scroll-mt-20">
-        <div class="lp-wrap grid gap-12 lg:grid-cols-[0.9fr_1.1fr] lg:items-center lg:gap-16">
+      <section id="graphics" class="lp-section lp-section-tint scroll-mt-20">
+        <div class="lp-wrap">
+          <div class="lp-section-head">
+            <p class="lp-eyebrow">图形、音频与桌面</p>
+            <h2 class="lp-h2">不止于终端：<br class="hidden sm:block" />WebGL2、WebGPU 与 Wayland 桌面。</h2>
+            <p class="lp-lead">
+              在浏览器里不仅能跑 Alpine 与 Debian shell，还能把客户机的 OpenGL / Vulkan 与 Wayland 应用直接呈现在页面窗口中。
+            </p>
+          </div>
+
+          <div class="grid gap-5 lg:grid-cols-3">
+            {graphicsCards.map((card) => (
+              <article class="lp-gfx-card">
+                <p class="lp-card-kicker">{card.eyebrow}</p>
+                <h3 class="mt-2.5 text-base font-bold">{card.title}</h3>
+                <p class="mt-2.5 text-[13px] leading-[1.85] lp-body">{card.body}</p>
+                <pre class="lp-gfx-code"><code>{card.code}</code></pre>
+              </article>
+            ))}
+          </div>
+
+          <div class="lp-presets-bar">
+            <div>
+              <p class="text-sm font-semibold">一键以不同模式启动在线桌面</p>
+              <p class="mt-0.5 text-xs lp-muted">通过 URL 参数直接配置 vCPU 核数、客户机内存、持久盘与网络开关：</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              {browserPresets.map((p) => (
+                <a class="lp-preset-link" href={p.href} target="_blank" rel="noopener">
+                  {p.label}
+                  <Icon name="ph:arrow-up-right" class="h-3 w-3" />
+                </a>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="how" class="lp-section scroll-mt-20">
+        <div class="lp-wrap grid gap-12 lg:grid-cols-[0.95fr_1.05fr] lg:items-start lg:gap-14">
           <div>
             <p class="lp-eyebrow">工作原理</p>
             <h2 class="lp-h2">内核是编译的，<br class="hidden sm:block" /><span class="whitespace-nowrap">用户程序</span>才是模拟的。</h2>
             <p class="lp-lead">
               这条分界线决定了 unkernel 的性能与兼容性：系统调用不经过模拟层，程序也不必为 wasm 重新构建。
             </p>
-            <ol class="lp-steps">
-              <li>
-                <span class="lp-step-num">01</span>
-                <div>
-                  <h3>内核直接编译为 WebAssembly</h3>
-                  <p>系统调用、调度器、内存管理、ext4、TCP/IP 都是编译后的代码，不是运行时对 Linux 的模拟。</p>
+
+            <div class="mt-8 lp-arch" aria-label="unkernel 的组成结构示意">
+              <div class="lp-arch-head">
+                <span class="lp-arch-file">unkernel.wasm</span>
+                <span class="lp-arch-tag">单个模块</span>
+              </div>
+
+              <div class="lp-node">
+                <div class="lp-node-row">
+                  <span class="lp-node-title">未修改的 aarch64 程序</span>
+                  <span class="lp-node-chip">Alpine / Debian</span>
                 </div>
-              </li>
-              <li>
-                <span class="lp-step-num">02</span>
-                <div>
-                  <h3>kwemu 运行 aarch64 程序</h3>
-                  <p>一颗用 Zig 编写、链接进内核的 CPU。它遍历内核自己的页表，因此内存管理由真正的 Linux 代码完成。</p>
+                <p class="lp-node-note">发行版二进制、Node / Python / OpenSSL / Mesa——原样运行</p>
+              </div>
+
+              <div class="lp-link"><span>解释执行 + Wasm JIT</span></div>
+
+              <div class="lp-node lp-node-mid">
+                <div class="lp-node-row">
+                  <span class="lp-node-title">kwemu</span>
+                  <span class="lp-node-chip">aarch64 CPU · Zig</span>
                 </div>
-              </li>
-              <li>
-                <span class="lp-step-num">03</span>
-                <div>
-                  <h3>系统调用直达内核</h3>
-                  <p>程序发起系统调用时，kwemu 返回内核，内核以原生 wasm 处理；没有模拟陷入，也没有模拟的内核态。JSPI 提供可挂起、可恢复的真实栈。</p>
+                <p class="lp-node-note">逐条执行或编译热点块，遍历内核 Sv48 页表</p>
+              </div>
+
+              <div class="lp-link"><span>系统调用直接返回内核</span></div>
+
+              <div class="lp-node lp-node-kernel">
+                <div class="lp-node-row">
+                  <span class="lp-node-title">Linux 7.x 内核</span>
+                  <span class="lp-node-chip lp-node-chip-light">原生 wasm · JSPI</span>
                 </div>
-              </li>
-            </ol>
+                <p class="lp-node-note">MMU · 调度 · ext4 / overlayfs · TCP/IP · cgroups · 5 大半虚拟化驱动</p>
+              </div>
+            </div>
           </div>
 
-          <div class="lp-arch" aria-label="unkernel 的组成结构示意">
-            <div class="lp-arch-head">
-              <span class="lp-arch-file">unkernel.wasm</span>
-              <span class="lp-arch-tag">单个模块</span>
-            </div>
-
-            <div class="lp-node">
-              <div class="lp-node-row">
-                <span class="lp-node-title">未修改的 aarch64 程序</span>
-                <span class="lp-node-chip">Alpine / Debian</span>
-              </div>
-              <p class="lp-node-note">发行版二进制、你自己的交叉编译产物——原样运行</p>
-            </div>
-
-            <div class="lp-link"><span>在 kwemu 上执行</span></div>
-
-            <div class="lp-node lp-node-mid">
-              <div class="lp-node-row">
-                <span class="lp-node-title">kwemu</span>
-                <span class="lp-node-chip">aarch64 CPU · Zig</span>
-              </div>
-              <p class="lp-node-note">逐条执行指令，遍历内核页表，用户态与内核态之间不设模拟层</p>
-            </div>
-
-            <div class="lp-link"><span>系统调用返回内核</span></div>
-
-            <div class="lp-node lp-node-kernel">
-              <div class="lp-node-row">
-                <span class="lp-node-title">Linux 7.x 内核</span>
-                <span class="lp-node-chip lp-node-chip-light">原生 wasm</span>
-              </div>
-              <p class="lp-node-note">MMU · 调度 · 信号 · ext4 / overlayfs · TCP/IP · cgroups</p>
-            </div>
-
-            <div class="lp-arch-foot">
-              <span class="lp-arch-pulse" aria-hidden="true"></span>
-              三者链接为一个 wasm 模块；内存管理是真实的，内核态不需要模拟。
-            </div>
+          <div class="lg:pt-4">
+            <ui-tabs default-value="kernel" data-lp-tabs class="block">
+              <ui-tabs-list aria-label="架构分层详情" class="lp-light-tablist mb-5">
+                {archLayers.map((layer) => (
+                  <ui-tabs-tab value={layer.value}>
+                    <button type="button" class="lp-light-tab">{layer.label}</button>
+                  </ui-tabs-tab>
+                ))}
+              </ui-tabs-list>
+              {archLayers.map((layer, i) => (
+                <ui-tabs-panel value={layer.value} hidden={i !== 0} class="lp-layer-panel">
+                  <span class="lp-node-chip">{layer.chip}</span>
+                  <h3 class="mt-3 text-lg font-bold">{layer.title}</h3>
+                  <p class="mt-2 text-[13.5px] leading-[1.85] lp-body">{layer.summary}</p>
+                  <ul class="mt-5 space-y-2.5 border-t pt-4" style="border-color: var(--lp-hair);">
+                    {layer.points.map((pt) => (
+                      <li class="flex items-start gap-2.5 text-[13px] leading-[1.75] lp-body">
+                        <span class="lp-mark lp-mark-ok mt-0.5 shrink-0" aria-hidden="true">✓</span>
+                        <span>{pt}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </ui-tabs-panel>
+              ))}
+            </ui-tabs>
           </div>
         </div>
       </section>
@@ -315,7 +870,7 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
             <p class="lp-eyebrow lp-eyebrow-dark">SDK</p>
             <h2 class="lp-h2 lp-h2-dark">把 Linux<br class="hidden sm:block" />嵌进你的应用。</h2>
             <p class="lp-lead lp-lead-dark">
-              同一个内核文件，Node 与浏览器通用。零依赖、MIT 许可，没有闭源引擎，也没有 license key——可以放进你的产品，托管在你喜欢的地方。
+              同一个内核文件，Node 与浏览器通用。零依赖、MIT 许可，没有闭源引擎，也没有 license key——可放进产品或托管在任何地方。
             </p>
             <ul class="lp-caps">
               {capabilities.map((c) => (
@@ -329,27 +884,38 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
               ))}
             </ul>
             <a class="lp-link-more" href="/sdk/">
-              查看 SDK 文档
+              查看完整 SDK 文档
               <Icon name="ph:arrow-right" class="h-4 w-4" />
             </a>
           </div>
 
           <div class="lp-code-card">
-            <div class="lp-code-bar">
-              <span class="lp-term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="lp-code-file">boot.mjs</span>
-              <span class="lp-code-run">Node 24+</span>
-            </div>
-            <pre class="lp-code"><code><span class="c-key">import</span> &#123; createKernel, fetchDistro &#125; <span class="c-key">from</span> <span class="c-str">"unkernel"</span>;
-
-<span class="c-key">const</span> vm = <span class="c-key">await</span> <span class="c-fn">createKernel</span>(&#123;
-  distro: <span class="c-key">await</span> <span class="c-fn">fetchDistro</span>(<span class="c-str">"alpine"</span>),
-&#125;);
-
-vm.<span class="c-fn">onOutput</span>((b) =&gt; process.stdout.<span class="c-fn">write</span>(b));
-vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</span>);
-
-<span class="c-key">const</span> &#123; code &#125; = <span class="c-key">await</span> vm.exited; <span class="c-com">// 0</span></code></pre>
+            <ui-tabs default-value="boot" data-lp-tabs data-sdk-tabs class="block">
+              <div class="lp-code-bar">
+                <ui-tabs-list aria-label="SDK 代码示例" class="lp-dark-tablist">
+                  {sdkExamples.map((ex) => (
+                    <ui-tabs-tab value={ex.value}>
+                      <button type="button" class="lp-dark-tab">{ex.label}</button>
+                    </ui-tabs-tab>
+                  ))}
+                </ui-tabs-list>
+                <ui-button data-copy-sdk-wrap class="ml-auto shrink-0">
+                  <button type="button" class="lp-copy-sm" aria-label="复制 SDK 代码">
+                    <Icon name="ph:copy" class="h-3.5 w-3.5" />
+                    <span data-copy-sdk-label>复制</span>
+                  </button>
+                </ui-button>
+              </div>
+              {sdkExamples.map((ex, i) => (
+                <ui-tabs-panel value={ex.value} hidden={i !== 0} data-copy-text={ex.raw} class="block">
+                  <div class="lp-code-subbar">
+                    <span class="lp-code-file">{ex.file}</span>
+                    <span class="lp-code-run">{ex.runtime}</span>
+                  </div>
+                  <pre class="lp-code"><code set:html={ex.lines.join("\n")} /></pre>
+                </ui-tabs-panel>
+              ))}
+            </ui-tabs>
             <div class="lp-code-foot">
               <span class="lp-code-ok"><i aria-hidden="true"></i>内核随包发布，下载时流式编译</span>
               <a href="/sdk/">/sdk</a>
@@ -359,12 +925,12 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
       </section>
 
       <section id="start" class="lp-section scroll-mt-20">
-        <div class="lp-wrap grid gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:items-center">
+        <div class="lp-wrap grid gap-10 lg:grid-cols-[0.95fr_1.05fr] lg:items-center">
           <div>
             <p class="lp-eyebrow">从终端开始</p>
             <h2 class="lp-h2">一条命令，<br class="hidden sm:block" />从终端到 Linux。</h2>
             <p class="lp-lead">
-              npx 会启动 Alpine，网络经由宿主机的 socket。首次运行会下载发行版镜像，之后走本地缓存。
+              支持 Alpine 与 Debian 13、宿主目录挂载、端口转发、持久化 ext4 数据盘，以及带超时与定时输入的自动化脚本测试。
             </p>
             <div class="mt-7 flex flex-wrap gap-x-8 gap-y-3 font-mono text-[11px] lp-faint">
               <span>Node 24+</span>
@@ -374,26 +940,40 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
           </div>
 
           <div class="lp-cli">
-            <div class="lp-cli-head">
-              <span class="lp-term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="lp-cli-title">终端</span>
-            </div>
-            <div class="lp-cli-body">
-              <code><span class="lp-cli-prompt">$</span> npx unkernel</code>
-              <button type="button" class="lp-copy" data-copy-command aria-label="复制命令 npx unkernel">
-                <Icon name="ph:copy" class="h-4 w-4" data-copy-icon />
-                <span data-copy-label>复制</span>
-              </button>
-            </div>
-            <div class="lp-cli-foot">
-              <span class="lp-cli-out">alpine:~#</span> apk add git &amp;&amp; git --version
-              <span class="lp-caret" aria-hidden="true"></span>
-            </div>
+            <ui-tabs default-value="alpine" data-lp-tabs data-cli-tabs class="block">
+              <div class="lp-cli-head">
+                <span class="lp-term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <ui-tabs-list aria-label="CLI 命令预设" class="lp-dark-tablist">
+                  {cliPresets.map((p) => (
+                    <ui-tabs-tab value={p.value}>
+                      <button type="button" class="lp-dark-tab">{p.label}</button>
+                    </ui-tabs-tab>
+                  ))}
+                </ui-tabs-list>
+                <ui-button data-copy-cli-wrap class="ml-auto shrink-0">
+                  <button type="button" class="lp-copy" aria-label="复制 CLI 命令">
+                    <Icon name="ph:copy" class="h-4 w-4" />
+                    <span data-copy-cli-label>复制</span>
+                  </button>
+                </ui-button>
+              </div>
+              {cliPresets.map((p, i) => (
+                <ui-tabs-panel value={p.value} hidden={i !== 0} data-copy-text={p.cmd} class="block">
+                  <div class="lp-cli-body">
+                    <code><span class="lp-cli-prompt">$</span> {p.cmd}</code>
+                  </div>
+                  <div class="lp-cli-foot">
+                    <span>{p.out}</span>
+                    <span class="lp-caret" aria-hidden="true"></span>
+                  </div>
+                </ui-tabs-panel>
+              ))}
+            </ui-tabs>
           </div>
         </div>
       </section>
 
-      <section class="lp-section pt-0">
+      <section id="faq" class="lp-section pt-0 scroll-mt-20">
         <div class="lp-wrap">
           <div class="lp-req">
             <div>
@@ -410,9 +990,29 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
               <li>iOS / iPadOS 27</li>
             </ul>
           </div>
-          <p class="mt-6 max-w-[46rem] text-[12.5px] leading-[1.8] lp-faint">
-            这是真实内核与模拟用户态之间的取舍：系统调用和 fork 接近原生，CPU 密集型程序仍明显落后于原生。性能数据测于 <span class="whitespace-nowrap">2026 年 11 月</span>。
-          </p>
+
+          <div class="mt-12">
+            <p class="lp-eyebrow mb-4">技术问答与工程边界</p>
+            <ui-accordion default-value="why-aarch64" aria-label="技术问答与工程边界" class="lp-faq block">
+              {faqItems.map((item, i) => (
+                <ui-accordion-item value={item.value} class="lp-faq-item block">
+                  <ui-accordion-header class="block">
+                    <h3 class="m-0">
+                      <ui-accordion-trigger class="block w-full">
+                        <button type="button" class="lp-faq-trigger" aria-expanded={i === 0 ? "true" : "false"}>
+                          <span>{item.title}</span>
+                          <Icon name="ph:caret-down" class="lp-faq-caret h-4 w-4 shrink-0" aria-hidden="true" />
+                        </button>
+                      </ui-accordion-trigger>
+                    </h3>
+                  </ui-accordion-header>
+                  <ui-accordion-panel hidden={i !== 0} class="lp-faq-panel block">
+                    <p>{item.body}</p>
+                  </ui-accordion-panel>
+                </ui-accordion-item>
+              ))}
+            </ui-accordion>
+          </div>
         </div>
       </section>
 
@@ -468,7 +1068,7 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
               <li><a href="/introduction/">简介</a></li>
               <li><a href="/sdk/">SDK 快速开始</a></li>
               <li><a href="/sdk/programs/">运行程序</a></li>
-              <li><a href="/sdk/options/">启动选项</a></li>
+              <li><a href="/sdk/graphics/">GL 与 Vulkan</a></li>
             </ul>
           </nav>
         </div>
@@ -488,26 +1088,25 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     --lp-tint: #f3f0e9;
     --lp-ink: #171325;
     --lp-body: #494459;
-    --lp-muted: #6b6579;
-    --lp-faint: #8d8798;
+    --lp-muted: #575166;
+    --lp-faint: #655e73;
     --lp-hair: #e6e1d6;
     --lp-hair-strong: #d3ccbd;
     --lp-iris: #5f4aaf;
     --lp-iris-bright: #7a68c8;
     --lp-iris-wash: #efeafb;
     --lp-iris-deep: #241640;
-    --lp-mint: #237a4a;
-    --lp-amber: #8a6200;
+    --lp-mint: #1f6f43;
+    --lp-amber: #7d5700;
     --lp-cream: #f4eccc;
     --lp-term-bg: #0e0f2e;
     --lp-term-ink: #c9c6e6;
-    --lp-term-dim: #6f6c92;
+    --lp-term-dim: #9e9ac4;
     --lp-term-ok: #9ff09f;
     min-height: 100vh;
     background: var(--lp-paper);
     color: var(--lp-ink);
     font-family: var(--nb-font-sans);
-    /* A hairline under the sticky header, drawn by the header itself. */
   }
 
   :global([data-mode="dark"]) .lp {
@@ -517,7 +1116,7 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     --lp-ink: #f2f0f7;
     --lp-body: #b6b1c6;
     --lp-muted: #9d97b0;
-    --lp-faint: #7f7994;
+    --lp-faint: #9c96b2;
     --lp-hair: #262232;
     --lp-hair-strong: #37323f;
     --lp-iris: #a898d8;
@@ -529,7 +1128,7 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     --lp-cream: #ffe27a;
     --lp-term-bg: #0c0c22;
     --lp-term-ink: #d3d0ea;
-    --lp-term-dim: #77749a;
+    --lp-term-dim: #9e9ac4;
     --lp-term-ok: #9ff09f;
   }
 
@@ -562,6 +1161,7 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     font-size: 13px;
     color: var(--lp-muted);
     text-decoration: none;
+    white-space: nowrap;
     transition: color 0.15s ease;
   }
   .lp-navlink:hover {
@@ -651,7 +1251,7 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     color: var(--lp-iris);
   }
   .lp-eyebrow-dark {
-    color: #b9a8e8;
+    color: #c5b6f0;
   }
   .lp-dot-live {
     width: 6px;
@@ -675,21 +1275,75 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
   }
   .lp-hero-sub {
     margin-top: 1.5rem;
-    max-width: 33rem;
-    font-size: 15.5px;
-    line-height: 1.95;
+    max-width: 34rem;
+    font-size: 15px;
+    line-height: 1.9;
     color: var(--lp-body);
     text-wrap: pretty;
   }
   .lp-hero-copy {
     position: relative;
   }
+  .lp-faint { color: var(--lp-faint); }
+  .lp-muted { color: var(--lp-muted); }
+  .lp-body { color: var(--lp-body); }
+  .lp-iris-text { color: var(--lp-iris); }
 
-  .lp-faint {
-    color: var(--lp-faint);
+  .lp-dark-tablist {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    min-width: 0;
   }
-  .lp-muted {
+  .lp-dark-tab {
+    cursor: pointer;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    padding: 4px 9px;
+    font-family: var(--nb-font-mono);
+    font-size: 11px;
+    color: #b5b0d0;
+    white-space: nowrap;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .lp-dark-tab:hover {
+    background: #ffffff12;
+    color: #ffffff;
+  }
+  :global(ui-tabs-tab[data-selected]) .lp-dark-tab {
+    background: #2f2a5e;
+    color: #f4eccc;
+  }
+
+  .lp-light-tablist {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 4px;
+    border: 1px solid var(--lp-hair);
+    border-radius: 10px;
+    background: var(--lp-surface);
+  }
+  .lp-light-tab {
+    cursor: pointer;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    padding: 7px 14px;
+    font-size: 12.5px;
+    font-weight: 500;
     color: var(--lp-muted);
+    white-space: nowrap;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .lp-light-tab:hover {
+    color: var(--lp-ink);
+  }
+  :global(ui-tabs-tab[data-selected]) .lp-light-tab {
+    background: var(--lp-iris-wash);
+    color: var(--lp-iris);
+    font-weight: 600;
   }
 
   .lp-term {
@@ -703,26 +1357,23 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
       0 30px 70px -30px rgba(20, 12, 50, 0.55),
       0 0 0 1px rgba(122, 104, 200, 0.08);
   }
-  .lp-term::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background-image: linear-gradient(to right, rgba(122, 104, 200, 0.07) 1px, transparent 1px);
-    background-size: 28px 28px;
-    mask-image: linear-gradient(to bottom, #000, transparent 55%);
-    pointer-events: none;
-  }
   .lp-term-bar {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 11px 14px;
+    gap: 12px;
+    padding: 10px 14px;
     border-bottom: 1px solid #23234a;
     background: #ffffff05;
+  }
+  .lp-term-subbar {
+    display: flex;
+    align-items: center;
+    padding: 8px 16px 0;
   }
   .lp-term-dots {
     display: inline-flex;
     gap: 5px;
+    flex-shrink: 0;
   }
   .lp-term-dots i {
     width: 8px;
@@ -730,31 +1381,27 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     border-radius: 999px;
     background: #34335f;
   }
-  .lp-term-dots i:first-child {
-    background: #7a68c8;
-  }
-  .lp-term-dots i:nth-child(2) {
-    background: #4d4a7d;
-  }
+  .lp-term-dots i:first-child { background: #7a68c8; }
+  .lp-term-dots i:nth-child(2) { background: #4d4a7d; }
   .lp-term-title {
     font-family: var(--nb-font-mono);
     font-size: 11px;
-    color: #a6a2c8;
+    color: #c2bee0;
   }
   .lp-term-meta {
     margin-left: auto;
     font-family: var(--nb-font-mono);
     font-size: 10px;
     letter-spacing: 0.08em;
-    color: #6f6c92;
+    color: var(--lp-term-dim);
   }
   .lp-term-body {
     position: relative;
     z-index: 1;
-    padding: 18px 18px 20px;
+    padding: 12px 18px 18px;
     font-family: var(--nb-font-mono);
     font-size: 11.5px;
-    line-height: 2.05;
+    line-height: 2;
     color: var(--lp-term-ink);
     overflow-x: auto;
   }
@@ -762,14 +1409,12 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     margin: 0;
     white-space: pre;
   }
-  .lp-line-prompt {
+  .lp-line-prompt,
+  .lp-line-ok {
     color: var(--lp-term-ok);
   }
   .lp-line-time {
-    color: #8b87b5;
-  }
-  .lp-line-ok {
-    color: var(--lp-term-ok);
+    color: #a4a0cc;
   }
   .lp-caret {
     display: inline-block;
@@ -790,7 +1435,7 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     font-family: var(--nb-font-mono);
     font-size: 10px;
     letter-spacing: 0.03em;
-    color: #77749a;
+    color: var(--lp-term-dim);
   }
   .lp-term-foot-ok {
     display: inline-flex;
@@ -807,6 +1452,7 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
   .lp-term-foot > span:last-child {
     margin-left: auto;
   }
+
   .lp-stat {
     padding: 30px 22px 28px 0;
   }
@@ -851,27 +1497,21 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     padding-inline: 1.25rem;
   }
   @media (min-width: 640px) {
-    .lp-wrap {
-      padding-inline: 2rem;
-    }
+    .lp-wrap { padding-inline: 2rem; }
   }
-  .lp-section {
-    padding-block: 88px;
-  }
-  .lp-section.pt-0 {
-    padding-top: 0;
-  }
+  .lp-section { padding-block: 88px; }
+  .lp-section.pt-0 { padding-top: 0; }
   .lp-section-tint {
     background: var(--lp-tint);
     border-block: 1px solid var(--lp-hair);
   }
   .lp-section-head {
     max-width: 44rem;
-    margin-bottom: 44px;
+    margin-bottom: 40px;
   }
   .lp-h2 {
     margin-top: 0.9rem;
-    font-size: clamp(1.8rem, 3.4vw, 2.65rem);
+    font-size: clamp(1.8rem, 3.4vw, 2.6rem);
     font-weight: 700;
     line-height: 1.22;
     letter-spacing: -0.022em;
@@ -891,12 +1531,8 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     color: var(--lp-body);
     text-wrap: pretty;
   }
-  .lp-h2-dark {
-    color: #f5f2ff;
-  }
-  .lp-lead-dark {
-    color: #b3aecd;
-  }
+  .lp-h2-dark { color: #f5f2ff; }
+  .lp-lead-dark { color: #c4bfe0; }
 
   .lp-table-wrap {
     overflow-x: auto;
@@ -906,7 +1542,7 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
   }
   .lp-table {
     width: 100%;
-    min-width: 720px;
+    min-width: 680px;
     border-collapse: collapse;
     font-size: 13px;
     line-height: 1.65;
@@ -915,19 +1551,16 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
   .lp-table td {
     padding: 15px 16px;
     text-align: left;
-    vertical-align: top;
+    vertical-align: middle;
   }
   .lp-table thead th {
     font-family: var(--nb-font-mono);
     font-size: 10px;
     font-weight: 500;
-    letter-spacing: 0.12em;
+    letter-spacing: 0.1em;
     text-transform: uppercase;
     color: var(--lp-faint);
     border-bottom: 1px solid var(--lp-hair);
-  }
-  .lp-table thead th:first-child {
-    width: 22%;
   }
   .lp-table tbody th {
     font-weight: 500;
@@ -942,21 +1575,36 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
   .lp-table tbody tr[data-hi] td {
     background: var(--lp-iris-wash);
   }
-  .lp-table tbody tr[data-hi] th {
-    border-top-color: color-mix(in srgb, var(--lp-iris) 35%, var(--lp-hair));
-    font-weight: 600;
-  }
   .lp-table-name {
     font-family: var(--nb-font-mono);
     font-size: 12.5px;
     font-weight: 600;
-    letter-spacing: -0.01em;
     color: var(--lp-iris);
+  }
+  .lp-bench-num {
+    font-family: var(--nb-font-mono);
+    font-weight: 700;
+    color: var(--lp-ink);
+  }
+  .lp-bench-badge {
+    display: inline-block;
+    border: 1px solid var(--lp-hair-strong);
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-family: var(--nb-font-mono);
+    font-size: 10.5px;
+    color: var(--lp-iris);
+    background: var(--lp-surface);
+    white-space: nowrap;
+  }
+  .lp-bench-badge-win {
+    color: var(--lp-mint);
+    border-color: color-mix(in srgb, var(--lp-mint) 40%, var(--lp-hair));
   }
   .lp-mark {
     display: inline-block;
     width: 1.25em;
-    margin-right: 0.4em;
+    margin-right: 0.35em;
     font-family: var(--nb-font-mono);
     font-weight: 600;
     text-align: center;
@@ -971,12 +1619,42 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     margin-top: 0.9rem;
     font-family: var(--nb-font-mono);
     font-size: 10.5px;
-    letter-spacing: 0.02em;
     color: var(--lp-faint);
   }
-  .lp-legend i {
-    font-style: normal;
-    margin-right: 0.35em;
+  .lp-legend i { font-style: normal; margin-right: 0.35em; }
+
+  .lp-jit-card {
+    border: 1px solid var(--lp-hair);
+    border-radius: 12px;
+    padding: 24px;
+    background: var(--lp-surface);
+  }
+  .lp-card-kicker {
+    font-family: var(--nb-font-mono);
+    font-size: 10.5px;
+    letter-spacing: 0.08em;
+    color: var(--lp-iris);
+  }
+  .lp-jit-cmd {
+    font-family: var(--nb-font-mono);
+    font-size: 12.5px;
+    color: var(--lp-ink);
+  }
+  .lp-jit-box {
+    border: 1px solid var(--lp-hair);
+    border-radius: 8px;
+    padding: 8px 12px;
+    background: var(--lp-paper);
+  }
+  .lp-jit-box-hi {
+    border-color: color-mix(in srgb, var(--lp-iris) 45%, var(--lp-hair));
+    background: var(--lp-iris-wash);
+  }
+  .lp-crypto-stat {
+    border: 1px solid var(--lp-hair);
+    border-radius: 10px;
+    padding: 14px 16px;
+    background: var(--lp-paper);
   }
 
   .lp-features {
@@ -990,21 +1668,15 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     border-radius: 12px;
     background: var(--lp-hair);
   }
-  @media (min-width: 640px) {
-    .lp-features { grid-template-columns: repeat(2, 1fr); }
-  }
-  @media (min-width: 1024px) {
-    .lp-features { grid-template-columns: repeat(3, 1fr); }
-  }
+  @media (min-width: 640px) { .lp-features { grid-template-columns: repeat(2, 1fr); } }
+  @media (min-width: 1024px) { .lp-features { grid-template-columns: repeat(3, 1fr); } }
   .lp-feature {
     position: relative;
     padding: 26px 24px 28px;
     background: var(--lp-surface);
     transition: background 0.18s ease;
   }
-  .lp-feature:hover {
-    background: var(--lp-iris-wash);
-  }
+  .lp-feature:hover { background: var(--lp-iris-wash); }
   .lp-feature-num {
     position: absolute;
     top: 24px;
@@ -1014,11 +1686,7 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     letter-spacing: 0.1em;
     color: var(--lp-faint);
   }
-  .lp-feature-icon {
-    width: 20px;
-    height: 20px;
-    color: var(--lp-iris);
-  }
+  .lp-feature-icon { width: 20px; height: 20px; color: var(--lp-iris); }
   .lp-feature h3 {
     margin-top: 16px;
     font-size: 14.5px;
@@ -1031,36 +1699,70 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     line-height: 1.85;
     color: var(--lp-body);
   }
-
-  .lp-steps {
-    margin: 32px 0 0;
-    padding: 0;
-    list-style: none;
-    border-top: 1px solid var(--lp-hair);
-  }
-  .lp-steps li {
-    display: grid;
-    grid-template-columns: 2.25rem 1fr;
-    gap: 0.9rem;
-    padding: 18px 0;
-    border-bottom: 1px solid var(--lp-hair);
-  }
-  .lp-step-num {
+  .lp-tag {
+    border: 1px solid var(--lp-hair-strong);
+    border-radius: 999px;
+    padding: 1px 8px;
     font-family: var(--nb-font-mono);
-    font-size: 10.5px;
-    line-height: 1.9;
-    color: var(--lp-iris);
+    font-size: 10px;
+    color: var(--lp-muted);
+    background: var(--lp-paper);
   }
-  .lp-steps h3 {
-    font-size: 13.5px;
-    font-weight: 600;
+
+  .lp-gfx-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border: 1px solid var(--lp-hair);
+    border-radius: 12px;
+    padding: 22px;
+    background: var(--lp-surface);
+  }
+  .lp-gfx-code {
+    margin: 16px 0 0;
+    margin-top: auto;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--lp-term-bg);
+    color: var(--lp-term-ink);
+    font-family: var(--nb-font-mono);
+    font-size: 11px;
+    overflow-x: auto;
+  }
+  .lp-presets-bar {
+    margin-top: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    border: 1px solid var(--lp-hair);
+    border-radius: 12px;
+    padding: 20px 22px;
+    background: var(--lp-surface);
+  }
+  @media (min-width: 768px) {
+    .lp-presets-bar {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+    }
+  }
+  .lp-preset-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid var(--lp-hair-strong);
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-family: var(--nb-font-mono);
+    font-size: 11.5px;
     color: var(--lp-ink);
+    background: var(--lp-paper);
+    text-decoration: none;
+    transition: border-color 0.15s ease, background 0.15s ease;
   }
-  .lp-steps p {
-    margin-top: 4px;
-    font-size: 12.5px;
-    line-height: 1.8;
-    color: var(--lp-body);
+  .lp-preset-link:hover {
+    border-color: var(--lp-iris);
+    background: var(--lp-iris-wash);
   }
 
   .lp-arch {
@@ -1096,92 +1798,48 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     border-radius: 10px;
     background: var(--lp-paper);
   }
-  .lp-node-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-  .lp-node-title {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--lp-ink);
-  }
+  .lp-node-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .lp-node-title { font-size: 13px; font-weight: 600; color: var(--lp-ink); }
   .lp-node-chip {
-    padding: 2px 7px;
+    display: inline-block;
+    padding: 2px 8px;
     border: 1px solid var(--lp-hair-strong);
     border-radius: 999px;
     font-family: var(--nb-font-mono);
-    font-size: 9px;
-    letter-spacing: 0.04em;
+    font-size: 10px;
     color: var(--lp-muted);
   }
-  .lp-node-note {
-    margin-top: 4px;
-    font-size: 11.5px;
-    line-height: 1.6;
-    color: var(--lp-muted);
-  }
+  .lp-node-note { margin-top: 4px; font-size: 11.5px; line-height: 1.6; color: var(--lp-muted); }
   .lp-node-mid {
     border-color: color-mix(in srgb, var(--lp-iris) 40%, var(--lp-hair));
     background: var(--lp-iris-wash);
   }
-  .lp-node-kernel {
-    border-color: transparent;
-    background: var(--lp-iris-deep);
-  }
-  .lp-node-kernel .lp-node-title {
-    color: #f4eccc;
-  }
-  .lp-node-kernel .lp-node-note {
-    color: #b8b0d8;
-  }
-  .lp-node-chip-light {
-    border-color: #4a3a78;
-    color: #b9a8e8;
-  }
+  .lp-node-kernel { border-color: transparent; background: var(--lp-iris-deep); }
+  .lp-node-kernel .lp-node-title { color: #f4eccc; }
+  .lp-node-kernel .lp-node-note { color: #c7c0e4; }
+  .lp-node-chip-light { border-color: #5b4a8f; color: #d5c7fb; }
   .lp-link {
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
-    height: 34px;
+    height: 32px;
     font-family: var(--nb-font-mono);
     font-size: 9.5px;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
     color: var(--lp-faint);
   }
-  .lp-link::before {
-    content: "";
-    width: 1px;
-    height: 100%;
-    background: linear-gradient(to bottom, transparent, var(--lp-hair-strong), transparent);
-  }
   .lp-link span {
-    padding: 2px 8px;
+    padding: 2px 10px;
     border: 1px solid var(--lp-hair);
     border-radius: 999px;
     background: var(--lp-surface);
   }
-  .lp-arch-foot {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    margin-top: 16px;
-    padding-top: 14px;
-    border-top: 1px dashed var(--lp-hair-strong);
-    font-size: 11px;
-    line-height: 1.7;
-    color: var(--lp-muted);
-  }
-  .lp-arch-pulse {
-    flex: none;
-    width: 5px;
-    height: 5px;
-    margin-top: 6px;
-    border-radius: 999px;
-    background: var(--lp-mint);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--lp-mint) 15%, transparent);
+  .lp-layer-panel {
+    border: 1px solid var(--lp-hair);
+    border-radius: 14px;
+    padding: 24px;
+    background: var(--lp-surface);
   }
 
   .lp-dark {
@@ -1200,9 +1858,7 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
   @media (min-width: 640px) {
     .lp-caps { grid-template-columns: repeat(2, 1fr); column-gap: 22px; }
   }
-  .lp-caps li {
-    border-bottom: 1px solid #26264d;
-  }
+  .lp-caps li { border-bottom: 1px solid #26264d; }
   .lp-caps a {
     display: grid;
     grid-template-columns: 1fr auto;
@@ -1220,22 +1876,17 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     grid-column: 1;
     margin-top: 1px;
     font-size: 10.5px;
-    color: #8d88a8;
+    color: #b2adc9;
   }
   .lp-cap-icon {
     grid-row: span 2;
     width: 13px;
     height: 13px;
-    color: #6f6a90;
+    color: #9e9ac4;
     transition: color 0.15s ease, transform 0.15s ease;
   }
-  .lp-caps a:hover .lp-cap-label {
-    color: #cbb9ff;
-  }
-  .lp-caps a:hover .lp-cap-icon {
-    color: #cbb9ff;
-    transform: translate(1px, -1px);
-  }
+  .lp-caps a:hover .lp-cap-label { color: #cbb9ff; }
+  .lp-caps a:hover .lp-cap-icon { color: #cbb9ff; transform: translate(1px, -1px); }
   .lp-link-more {
     display: inline-flex;
     align-items: center;
@@ -1246,11 +1897,10 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     color: #cbb9ff;
     text-decoration: none;
   }
-  .lp-link-more:hover {
-    color: #f4eccc;
-  }
+  .lp-link-more:hover { color: #f4eccc; }
 
   .lp-code-card {
+    min-width: 0;
     overflow: hidden;
     border: 1px solid #2e2c58;
     border-radius: 12px;
@@ -1260,48 +1910,52 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
   .lp-code-bar {
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 11px 14px;
+    gap: 8px;
+    padding: 10px 14px;
     border-bottom: 1px solid #26264d;
     background: #ffffff05;
+  }
+  .lp-code-subbar {
+    display: flex;
+    align-items: center;
+    padding: 10px 18px 0;
   }
   .lp-code-file {
     font-family: var(--nb-font-mono);
     font-size: 11px;
-    color: #a6a2c8;
+    color: #c2bee0;
   }
   .lp-code-run {
     margin-left: auto;
     font-family: var(--nb-font-mono);
     font-size: 9.5px;
     letter-spacing: 0.08em;
-    color: #6f6c92;
+    color: var(--lp-term-dim);
   }
   .lp-code {
     margin: 0;
-    padding: 20px 18px;
+    padding: 14px 18px 20px;
     overflow-x: auto;
     font-family: var(--nb-font-mono);
-    font-size: 12px;
-    line-height: 1.95;
+    font-size: 11.5px;
+    line-height: 1.9;
     color: #d7d4ea;
   }
-  .lp-code code {
-    font-family: inherit;
-  }
-  .lp-code .c-key { color: #c4a7ff; }
-  .lp-code .c-str { color: #9ff09f; }
-  .lp-code .c-fn { color: #ffe27a; }
-  .lp-code .c-com { color: #6f6c92; }
+  .lp-code code { font-family: inherit; }
+  .lp-code :global(.c-key) { color: #c4a7ff; }
+  .lp-code :global(.c-str) { color: #9ff09f; }
+  .lp-code :global(.c-fn) { color: #ffe27a; }
+  .lp-code :global(.c-com) { color: var(--lp-term-dim); }
   .lp-code-foot {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 10px;
     padding: 10px 16px;
     border-top: 1px solid #26264d;
     font-family: var(--nb-font-mono);
     font-size: 10px;
-    color: #77749a;
+    color: var(--lp-term-dim);
   }
   .lp-code-ok {
     display: inline-flex;
@@ -1309,22 +1963,31 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     gap: 6px;
     color: #9ff09f;
   }
-  .lp-code-ok i {
-    width: 5px;
-    height: 5px;
-    border-radius: 999px;
-    background: currentColor;
+  .lp-code-ok i { width: 5px; height: 5px; border-radius: 999px; background: currentColor; }
+  .lp-code-foot a { color: #c2bee0; text-decoration: none; }
+  .lp-code-foot a:hover { color: #f4eccc; }
+
+  .lp-copy-sm {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid #3c386e;
+    border-radius: 6px;
+    background: transparent;
+    padding: 4px 10px;
+    font-family: var(--nb-font-mono);
+    font-size: 11px;
+    color: #d3d0ea;
+    cursor: pointer;
+    white-space: nowrap;
   }
-  .lp-code-foot a {
-    margin-left: auto;
-    color: #a6a2c8;
-    text-decoration: none;
-  }
-  .lp-code-foot a:hover {
-    color: #f4eccc;
+  .lp-copy-sm:hover {
+    border-color: #8f7fc4;
+    background: #ffffff0d;
   }
 
   .lp-cli {
+    min-width: 0;
     overflow: hidden;
     border: 1px solid var(--lp-hair-strong);
     border-radius: 12px;
@@ -1335,115 +1998,102 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 11px 14px;
+    padding: 10px 14px;
     border-bottom: 1px solid #26264d;
     background: #ffffff05;
   }
-  .lp-cli-title {
-    font-family: var(--nb-font-mono);
-    font-size: 10px;
-    letter-spacing: 0.08em;
-    color: #6f6c92;
-  }
   .lp-cli-body {
-    display: flex;
-    align-items: center;
-    gap: 12px;
     padding: 20px 18px;
+    overflow-x: auto;
     font-family: var(--nb-font-mono);
-    font-size: 14px;
+    font-size: 13px;
     color: #e9e5f8;
   }
-  .lp-cli-body code {
-    font-family: inherit;
-  }
-  .lp-cli-prompt {
-    margin-right: 6px;
-    color: #9ff09f;
-  }
+  .lp-cli-prompt { color: var(--lp-term-ok); }
   .lp-copy {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    margin-left: auto;
-    padding: 5px 10px;
-    border: 1px solid #33315c;
+    border: 1px solid #3c386e;
     border-radius: 6px;
     background: transparent;
-    font-family: var(--nb-font-mono);
-    font-size: 10px;
-    color: #a6a2c8;
-    cursor: pointer;
-    transition: border-color 0.15s ease, color 0.15s ease;
-  }
-  .lp-copy:hover {
-    border-color: #6a55b8;
-    color: #f4eccc;
-  }
-  .lp-copy[data-copied="true"] {
-    border-color: #4f9f6a;
-    color: #9ff09f;
-  }
-  .lp-cli-foot {
-    padding: 12px 18px 16px;
-    border-top: 1px solid #23234a;
+    padding: 5px 10px;
     font-family: var(--nb-font-mono);
     font-size: 11px;
-    color: #8d88a8;
+    color: #d3d0ea;
+    cursor: pointer;
+    white-space: nowrap;
   }
-  .lp-cli-out {
-    color: #9ff09f;
+  .lp-copy:hover { border-color: #8f7fc4; background: #ffffff0d; }
+  .lp-cli-foot {
+    padding: 11px 18px;
+    border-top: 1px solid #26264d;
+    background: #ffffff04;
+    font-family: var(--nb-font-mono);
+    font-size: 11px;
+    color: #c2bee0;
   }
 
   .lp-req {
-    display: grid;
-    gap: 20px;
-    padding: 28px 0;
-    border-block: 1px solid var(--lp-hair);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    border: 1px solid var(--lp-hair);
+    border-radius: 12px;
+    padding: 24px;
+    background: var(--lp-surface);
   }
-  @media (min-width: 900px) {
-    .lp-req {
-      grid-template-columns: 1fr;
-      gap: 20px;
-    }
+  @media (min-width: 768px) {
+    .lp-req { flex-direction: row; align-items: center; justify-content: space-between; }
   }
-  /* The chips are content-sized, so the text column takes what's left and
-     the row never leaves a single pill stranded on its own line. */
-  @media (min-width: 1024px) {
-    .lp-req {
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: center;
-      gap: 36px;
-    }
+  .lp-req-text { margin-top: 6px; font-size: 13px; color: var(--lp-body); max-width: 34rem; }
+  .lp-chips { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; margin: 0; }
+  .lp-chips li {
+    border: 1px solid var(--lp-hair-strong);
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-family: var(--nb-font-mono);
+    font-size: 11px;
+    color: var(--lp-ink);
+    background: var(--lp-paper);
   }
-  .lp-req-text {
-    margin-top: 8px;
-    max-width: 34rem;
-    font-size: 12.5px;
+
+  .lp-faq {
+    border: 1px solid var(--lp-hair);
+    border-radius: 12px;
+    background: var(--lp-surface);
+    overflow: hidden;
+  }
+  .lp-faq-item + .lp-faq-item {
+    border-top: 1px solid var(--lp-hair);
+  }
+  .lp-faq-trigger {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    border: 0;
+    background: transparent;
+    padding: 16px 20px;
+    text-align: left;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--lp-ink);
+    cursor: pointer;
+    transition: background 0.15s ease;
+  }
+  .lp-faq-trigger:hover { background: var(--lp-iris-wash); }
+  .lp-faq-caret { transition: transform 0.2s ease; color: var(--lp-muted); }
+  :global(ui-accordion-item[data-open]) .lp-faq-caret { transform: rotate(180deg); }
+  .lp-faq-panel {
+    padding: 0 20px 18px;
+    font-size: 13px;
     line-height: 1.85;
     color: var(--lp-body);
   }
-  .lp-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .lp-chips li {
-    padding: 5px 10px;
-    border: 1px solid var(--lp-hair-strong);
-    border-radius: 999px;
-    font-family: var(--nb-font-mono);
-    font-size: 10.5px;
-    color: var(--lp-muted);
-    background: var(--lp-surface);
-  }
 
-  .lp-cta {
-    padding: 0 0 88px;
-  }
+  .lp-cta { padding-bottom: 88px; }
   .lp-cta-inner {
     position: relative;
     overflow: hidden;
@@ -1452,9 +2102,7 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     background: var(--lp-iris-deep);
     color: #f4eccc;
   }
-  @media (min-width: 640px) {
-    .lp-cta-inner { padding: 72px 56px; }
-  }
+  @media (min-width: 640px) { .lp-cta-inner { padding: 72px 56px; } }
   .lp-cta-grid {
     position: absolute;
     inset: 0;
@@ -1465,14 +2113,9 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     mask-image: linear-gradient(to bottom right, #000, transparent 70%);
     pointer-events: none;
   }
-  .lp-cta-meta {
-    color: #8f7fc4;
-  }
+  .lp-cta-meta { color: #b9ace6; }
 
-  .lp-footer {
-    border-top: 1px solid var(--lp-hair);
-    background: var(--lp-paper);
-  }
+  .lp-footer { border-top: 1px solid var(--lp-hair); background: var(--lp-paper); }
   .lp-foot-title {
     font-family: var(--nb-font-mono);
     font-size: 10px;
@@ -1493,57 +2136,26 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
     text-decoration: none;
     transition: color 0.15s ease;
   }
-  .lp-foot-links a:hover {
-    color: var(--lp-ink);
-  }
+  .lp-foot-links a:hover { color: var(--lp-ink); }
 
   @keyframes lp-blink {
     0%, 55% { opacity: 1; }
     56%, 100% { opacity: 0; }
   }
 
-
-  @media (max-width: 639px) {
-    .lp-term-body {
-      font-size: 10px;
-      line-height: 2.1;
-      padding: 16px 14px 18px;
-    }
-    .lp-code {
-      font-size: 10px;
-      line-height: 2.05;
-      padding: 16px 14px;
-    }
-    .lp-btn {
-      height: 42px;
-      padding: 0 16px;
-      font-size: 13px;
-    }
-    .lp-h1 {
-      font-size: 1.85rem;
-    }
-  }
   .lp-swipe {
     display: none;
     margin-top: 10px;
     font-family: var(--nb-font-mono);
     font-size: 10px;
-    letter-spacing: 0.03em;
     color: var(--lp-faint);
   }
   @media (max-width: 639px) {
-    .lp-swipe {
-      display: block;
-    }
-  }
-
-  @media (max-width: 639px) {
-    .lp-stat {
-      padding: 24px 16px 22px 0;
-    }
-    .lp-stat + .lp-stat {
-      padding-left: 16px;
-    }
+    .lp-swipe { display: block; }
+    .lp-term-body,
+    .lp-code { font-size: 10.5px; }
+    .lp-stat { padding: 24px 16px 22px 0; }
+    .lp-stat + .lp-stat { padding-left: 16px; }
     .lp-stat:nth-child(3) {
       padding-left: 0;
       border-left: 0;
@@ -1556,41 +2168,82 @@ vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</s
       margin-top: 4px;
       padding-top: 22px;
     }
-    .lp-section {
-      padding-block: 64px;
-    }
-    .lp-cta {
-      padding-bottom: 64px;
-    }
+    .lp-section { padding-block: 64px; }
+    .lp-cta { padding-bottom: 64px; }
+  }
+
+  .lp-btn:focus-visible,
+  .lp-navlink:focus-visible,
+  .lp-copy:focus-visible,
+  .lp-copy-sm:focus-visible,
+  .lp-dark-tab:focus-visible,
+  .lp-light-tab:focus-visible,
+  .lp-faq-trigger:focus-visible,
+  .lp-preset-link:focus-visible,
+  .lp-caps a:focus-visible,
+  .lp-foot-links a:focus-visible {
+    outline: 2px solid var(--nb-ring);
+    outline-offset: 2px;
+    border-radius: 6px;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .lp-caret {
-      animation: none;
-    }
+    .lp-caret { animation: none; }
+    .lp-faq-caret { transition: none; }
   }
 </style>
 
 <script>
-  function initCopy() {
-    const btn = document.querySelector<HTMLElement>("[data-copy-command]");
-    if (!btn || btn.dataset.bound === "true") return;
-    btn.dataset.bound = "true";
-    btn.addEventListener("click", async () => {
-      const label = btn.querySelector("[data-copy-label]");
-      try {
-        await navigator.clipboard.writeText("npx unkernel");
-        btn.dataset.copied = "true";
-        if (label) label.textContent = "已复制";
-        setTimeout(() => {
-          btn.dataset.copied = "false";
-          if (label) label.textContent = "复制";
-        }, 1600);
-      } catch {
-        if (label) label.textContent = "复制失败";
-      }
+  import "@ui-sdk/web/button";
+  import "@ui-sdk/web/drawer";
+  import "@ui-sdk/web/tabs";
+  import "@ui-sdk/web/accordion";
+  import type { UiDrawerElement } from "@ui-sdk/web";
+  import { mount } from "@cloudflare/nimbus-docs/client";
+  import { notify } from "@/lib/toast";
+
+  function bindActivePanelCopy(wrapSelector: string, tabsSelector: string, labelSelector: string, title: string) {
+    mount(wrapSelector, (wrap) => {
+      const label = wrap.querySelector<HTMLElement>(labelSelector);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const onAction = async () => {
+        const tabs = wrap.closest(tabsSelector);
+        const panel = tabs?.querySelector<HTMLElement>("ui-tabs-panel:not([hidden])");
+        const text = panel?.dataset.copyText ?? "";
+        if (!text) return;
+        try {
+          await navigator.clipboard.writeText(text);
+          if (label) label.textContent = "已复制";
+          notify(title, text.split("\n")[0]);
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => {
+            if (label) label.textContent = "复制";
+          }, 1600);
+        } catch {
+          if (label) label.textContent = "复制失败";
+        }
+      };
+
+      wrap.addEventListener("action", onAction);
+      return () => {
+        wrap.removeEventListener("action", onAction);
+        if (timer) clearTimeout(timer);
+      };
     });
   }
-  initCopy();
-  document.addEventListener("astro:page-load", initCopy);
+
+  bindActivePanelCopy("[data-copy-sdk-wrap]", "[data-sdk-tabs]", "[data-copy-sdk-label]", "已复制 SDK 代码");
+  bindActivePanelCopy("[data-copy-cli-wrap]", "[data-cli-tabs]", "[data-copy-cli-label]", "已复制 CLI 命令");
+
+  mount("[data-lp-drawer]", (root) => {
+    const drawer = root as UiDrawerElement;
+    const onLinkClick = (event: Event) => {
+      if ((event.target as Element | null)?.closest("[data-lp-drawer-link]")) {
+        drawer.open = false;
+      }
+    };
+    drawer.addEventListener("click", onLinkClick);
+    return () => drawer.removeEventListener("click", onLinkClick);
+  });
 </script>

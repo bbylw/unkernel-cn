@@ -1,50 +1,65 @@
 ---
-/**
- *   <Tabs syncKey="pkg">
- *     <TabItem label="npm">npm install</TabItem>
- *     <TabItem label="pnpm">pnpm install</TabItem>
- *   </Tabs>
- *
- * For manual control: TabsList, TabsTrigger, TabsContent.
- */
 import { cn } from "@/lib/cn";
 import type { HTMLAttributes } from "astro/types";
 import TabsList from "./TabsList.astro";
+import TabsTrigger from "./TabsTrigger.astro";
 
 interface Props extends HTMLAttributes<"div"> {
-  /** Sync tab selection across instances with the same key via localStorage */
   syncKey?: string;
+  label?: string;
 }
 
-const { syncKey, class: className, ...attrs } = Astro.props;
+const { syncKey, label = "选项卡", class: className, ...attrs } = Astro.props;
 
-// Manual mode brings its own TabsList, so don't render a second, empty one.
 const content = await Astro.slots.render("default");
-// It's manual when its TabsList comes before any TabItem, so intro text can
-// precede the list and Tabs nested in a panel don't count.
-const list = content.search(/\sdata-nb-tabs-list\b/);
-const item = content.search(/\sdata-nb-tab-label\b/);
-const manual = list !== -1 && (item === -1 || list < item);
+const listIdx = content.search(/\sdata-nb-tabs-list\b/);
+const itemIdx = content.search(/\sdata-nb-tab-label\b/);
+const manual = listIdx !== -1 && (itemIdx === -1 || listIdx < itemIdx);
+
+function extractTopLevelLabels(html: string): string[] {
+  const labels: string[] = [];
+  const tokenRe = /<(\/?)(ui-tabs-panel\b|ui-tabs\b)([^>]*)>/gi;
+  let depth = 0;
+  let match: RegExpExecArray | null;
+  while ((match = tokenRe.exec(html)) !== null) {
+    const isClose = match[1] === "/";
+    const tag = match[2].toLowerCase();
+    const rawAttrs = match[3];
+    if (tag === "ui-tabs") {
+      depth += isClose ? -1 : 1;
+    } else if (!isClose && depth === 0) {
+      const m = rawAttrs.match(/\sdata-nb-tab-label="([^"]*)"/);
+      if (m) labels.push(m[1]);
+    }
+  }
+  return labels;
+}
+
+const autoLabels = manual ? [] : extractTopLevelLabels(content);
 ---
 
-<div
+<ui-tabs
   data-nb-tabs
-  data-slot="tabs"
   data-nb-sync-key={syncKey}
-  class={cn(className)}
+  default-value={autoLabels[0]}
+  class={cn("block", className)}
   {...attrs}
 >
   {manual ? (
     <Fragment set:html={content} />
   ) : (
     <Fragment>
-      <TabsList />
+      <TabsList label={label}>
+        {autoLabels.map((tabLabel) => (
+          <TabsTrigger value={tabLabel}>{tabLabel}</TabsTrigger>
+        ))}
+      </TabsList>
       <div class="mt-3">
         <Fragment set:html={content} />
       </div>
     </Fragment>
   )}
-</div>
+</ui-tabs>
 
 <script>
   import "./tabs.client";

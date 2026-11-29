@@ -1,9 +1,5 @@
-/**
- * theme-toggle.client.ts — light/dark toggle. Writes pref to localStorage
- * ("ui-mode"); BaseLayout's pre-paint script owns DOM application so view
- * transitions, OS changes, and cross-tab edits stay in sync.
- */
-
+import "@ui-sdk/web/toggle";
+import type { UiToggleElement } from "@ui-sdk/web";
 import { mount } from "@cloudflare/nimbus-docs/client";
 
 declare global {
@@ -12,28 +8,44 @@ declare global {
   }
 }
 
-function initThemeToggle(button: HTMLElement): () => void {
-  function handleClick() {
-    const mode = document.documentElement.getAttribute("data-mode") === "dark" ? "light" : "dark";
+function initThemeToggle(el: HTMLElement): () => void {
+  const toggle = el as UiToggleElement;
+  let syncing = false;
+
+  const syncFromDocument = () => {
+    const isDark = document.documentElement.getAttribute("data-mode") === "dark";
+    if (toggle.pressed !== isDark) {
+      syncing = true;
+      toggle.pressed = isDark;
+      syncing = false;
+    }
+  };
+
+  void customElements.whenDefined("ui-toggle").then(syncFromDocument);
+
+  const onPressedChange = (event: Event) => {
+    if (syncing) return;
+    const pressed = (event as CustomEvent<{ value: boolean }>).detail.value;
+    const mode = pressed ? "dark" : "light";
     try {
       localStorage.setItem("ui-mode", mode);
       window.__nbApplyTheme?.();
     } catch {
-      // Storage is blocked (private mode, restricted contexts): keep the
-      // choice for this page.
       window.__nbApplyTheme?.(mode);
     }
-    syncPressed();
-  }
+  };
 
-  function syncPressed() {
-    button.setAttribute("aria-pressed", String(document.documentElement.dataset.mode === "dark"));
-  }
+  const observer = new MutationObserver(syncFromDocument);
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-mode"],
+  });
 
-  window.__nbApplyTheme?.();
-  syncPressed();
-  button.addEventListener("click", handleClick);
-  return () => button.removeEventListener("click", handleClick);
+  toggle.addEventListener("pressedchange", onPressedChange);
+  return () => {
+    observer.disconnect();
+    toggle.removeEventListener("pressedchange", onPressedChange);
+  };
 }
 
-mount("[data-nb-theme-toggle]", initThemeToggle);
+mount("ui-toggle[data-nb-theme-toggle]", initThemeToggle);

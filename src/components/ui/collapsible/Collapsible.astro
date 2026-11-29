@@ -1,26 +1,22 @@
 ---
-/** Collapsible — disclosure. Compose with CollapsibleTrigger + CollapsibleContent. */
 import { cn } from "@/lib/cn";
 import type { HTMLAttributes } from "astro/types";
 
 interface Props extends HTMLAttributes<"div"> {
-  /** Start open. Default false. */
   open?: boolean;
 }
 
-// A composing component can pass its own `data-slot` in place of this one.
-const { open = false, class: className, "data-slot": slot = "collapsible", ...attrs } = Astro.props;
+const { open = false, class: className, ...attrs } = Astro.props;
 ---
 
-<div
-  data-slot={slot}
+<ui-collapsible
   data-nb-collapsible
-  data-nb-default-open={open ? "true" : undefined}
-  class={cn(className)}
+  default-open={open ? "" : undefined}
+  class={cn("block", className)}
   {...attrs}
 >
   <slot />
-</div>
+</ui-collapsible>
 
 <script>
   import "./collapsible.client";

@@ -6,6 +6,7 @@
  * attribute, so a link row is any `li > a` and a group any `details`.
  */
 
+import "@ui-sdk/web/input";
 import { mount, onShortcut, syncShortcutHints } from "@cloudflare/nimbus-docs/client";
 import { shortcuts } from "@/lib/shortcuts";
 
@@ -52,8 +53,8 @@ function initFilter(root: HTMLElement): (() => void) | null {
   // Its key's hint and `aria-keyshortcuts` follow the platform and the reader.
   syncShortcutHints(inputElement.parentElement ?? inputElement);
 
-  function handleInput() {
-    const query = inputElement!.value.trim().toLowerCase();
+  function handleFilter(raw: string) {
+    const query = raw.trim().toLowerCase();
     if (!query) {
       resetFilter(root);
       return;
@@ -61,18 +62,30 @@ function initFilter(root: HTMLElement): (() => void) | null {
     applyFilter(root, query);
   }
 
+  function handleInput() {
+    handleFilter(inputElement!.value);
+  }
+
+  function handleValueChange(event: Event) {
+    const { value } = (event as CustomEvent<{ value: string }>).detail;
+    handleFilter(value ?? "");
+  }
+
   function handleKeydown(e: KeyboardEvent) {
     if (e.key === "Escape") {
       inputElement!.value = "";
-      handleInput();
+      handleFilter("");
       inputElement!.blur();
     }
   }
 
+  const uiInput = inputElement.closest("ui-input");
+  uiInput?.addEventListener("valuechange", handleValueChange);
   inputElement.addEventListener("input", handleInput);
   inputElement.addEventListener("keydown", handleKeydown);
 
   return () => {
+    uiInput?.removeEventListener("valuechange", handleValueChange);
     inputElement.removeEventListener("input", handleInput);
     inputElement.removeEventListener("keydown", handleKeydown);
     resetFilter(root);

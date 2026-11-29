@@ -52,20 +52,25 @@ const {
 } = Astro.props;
 ---
 
-<button
-  data-slot="button"
-  data-variant={variant}
-  type={type}
-  disabled={disabled || loading}
-  class={cn(buttonVariants({ variant, size, shape }), className)}
-  {...attrs}
->
-  {
-    loading ? (
-      <Icon name="ph:circle-notch" class={cn("animate-spin", buttonIconSize[size])} />
-    ) : (
-      icon && <Icon name={icon} class={buttonIconSize[size]} />
-    )
-  }
-  <slot />
-</button>
+<ui-button disabled={disabled || loading ? "" : undefined}>
+  <button
+    data-variant={variant}
+    type={type}
+    disabled={disabled || loading}
+    class={cn(buttonVariants({ variant, size, shape }), className)}
+    {...attrs}
+  >
+    {
+      loading ? (
+        <Icon name="ph:circle-notch" class={cn("animate-spin", buttonIconSize[size])} />
+      ) : (
+        icon && <Icon name={icon} class={buttonIconSize[size]} />
+      )
+    }
+    <slot />
+  </button>
+</ui-button>
+
+<script>
+  import "./button.client";
+</script>

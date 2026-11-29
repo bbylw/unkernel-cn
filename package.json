@@ -12,6 +12,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "typecheck": "astro check",
+    "test": "vitest run",
     "lint:docs": "nimbus-docs lint",
     "lint:docs:fix": "nimbus-docs lint --fix",
     "prepreview:cf": "astro build",
@@ -26,6 +27,8 @@
     "@fontsource-variable/noto-sans-sc": "^5.3.1",
     "@iconify-json/ph": "^1.2.2",
     "@resvg/resvg-js": "^2.6.2",
+    "@ui-sdk/core": "0.1.0-beta.19",
+    "@ui-sdk/web": "0.1.0-beta.19",
     "astro": "7.4.13",
     "clsx": "^2.1.1",
     "satori": "^0.63.2",
@@ -37,9 +40,11 @@
     "@astrojs/language-server": "2.17.3",
     "@emnapi/runtime": "1.11.3",
     "@tailwindcss/vite": "^4.3.5",
+    "jsdom": "^31.0.1",
     "pagefind": "^1.6.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3",
+    "vitest": "^5.1.2",
     "wrangler": "^4.95.0"
   }
 }

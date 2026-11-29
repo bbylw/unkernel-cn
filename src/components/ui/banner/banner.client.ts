@@ -3,6 +3,7 @@
  * or a future timestamp (ms) for time-limited dismissal.
  */
 
+import "@ui-sdk/web/button";
 import { mount } from "@cloudflare/nimbus-docs/client";
 
 const KEY_PREFIX = "nb-banner-dismissed-";
@@ -35,7 +36,8 @@ function initBanner(banner: HTMLElement): () => void {
   }
 
   const btn = banner.querySelector<HTMLButtonElement>("[data-nb-banner-close]");
-  if (!btn) return () => {};
+  const uiButton = btn?.closest("ui-button") ?? btn;
+  if (!uiButton) return () => {};
 
   function handleClick() {
     const days = Number(banner.dataset.nbBannerDays) || 0;
@@ -48,9 +50,9 @@ function initBanner(banner: HTMLElement): () => void {
     banner.remove();
   }
 
-  btn.addEventListener("click", handleClick);
+  uiButton.addEventListener("action", handleClick);
 
-  return () => btn.removeEventListener("click", handleClick);
+  return () => uiButton.removeEventListener("action", handleClick);
 }
 
 mount("[data-nb-banner-dismiss]", initBanner);

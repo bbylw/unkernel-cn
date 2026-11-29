@@ -1,5 +1,4 @@
-/** Shows the search shortcut as this platform writes it (⌘K on macOS, Ctrl K elsewhere). */
-
+import "@ui-sdk/web/button";
 import { mount, syncShortcutHints } from "@cloudflare/nimbus-docs/client";
 
 mount("[data-search-trigger]", (btn) => {
