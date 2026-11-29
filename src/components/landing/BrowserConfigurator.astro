@@ -1,0 +1,172 @@
+---
+import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
+---
+
+<div class="lp-cfg-box mt-6" data-browser-cfg>
+  <div class="flex flex-wrap items-center justify-between gap-4 pb-4 mb-5 border-b" style="border-color: var(--lp-hair);">
+    <div>
+      <p class="lp-card-kicker">交互式 unkernel.dev 启动配置器</p>
+      <p class="mt-0.5 text-xs lp-muted">实时组合 URL 参数，直达定制配置的浏览器 Linux 桌面</p>
+    </div>
+
+    <svg
+      viewBox="0 0 288 32"
+      width="288"
+      height="32"
+      class="max-w-full h-auto shrink-0"
+      data-cfg-svg
+      role="img"
+      aria-label="当前配置状态指示：4 vCPU、512 MiB 内存与开启的功能"
+    >
+      <rect width="288" height="32" rx="16" fill="var(--lp-paper)" stroke="var(--lp-hair-strong)" />
+      <g transform="translate(12, 10)" data-cfg-cpu-dots>
+        <rect x="0" y="0" width="8" height="12" rx="2" fill="var(--lp-iris)" />
+        <rect x="11" y="0" width="8" height="12" rx="2" fill="var(--lp-iris)" />
+        <rect x="22" y="0" width="8" height="12" rx="2" fill="var(--lp-iris)" />
+        <rect x="33" y="0" width="8" height="12" rx="2" fill="var(--lp-iris)" />
+      </g>
+      <text x="60" y="20" fill="var(--lp-ink)" font-size="10.5" font-weight="600" font-family="var(--nb-font-mono)" data-cfg-cpu-txt>4C</text>
+      <line x1="84" y1="8" x2="84" y2="24" stroke="var(--lp-hair-strong)" />
+      <rect x="94" y="12" width="48" height="8" rx="4" fill="var(--lp-hair)" />
+      <rect x="94" y="12" width="28" height="8" rx="4" fill="var(--lp-mint)" data-cfg-mem-bar />
+      <text x="148" y="20" fill="var(--lp-ink)" font-size="10.5" font-weight="600" font-family="var(--nb-font-mono)" data-cfg-mem-txt>512M</text>
+      <line x1="196" y1="8" x2="196" y2="24" stroke="var(--lp-hair-strong)" />
+      <circle cx="212" cy="16" r="4" fill="var(--lp-mint)" data-cfg-dot="net" />
+      <circle cx="230" cy="16" r="4" fill="var(--lp-mint)" data-cfg-dot="data" />
+      <circle cx="248" cy="16" r="4" fill="var(--lp-mint)" data-cfg-dot="jit" />
+      <circle cx="266" cy="16" r="4" fill="var(--lp-mint)" data-cfg-dot="gl" />
+    </svg>
+  </div>
+
+  <div class="grid gap-5 lg:grid-cols-[1fr_1fr]">
+    <div class="space-y-4">
+      <div class="flex flex-wrap items-center gap-3">
+        <span class="text-xs font-semibold w-14 shrink-0">vCPU</span>
+        <ui-tabs default-value="4" data-cfg-cpus class="block">
+          <ui-tabs-list aria-label="启动器核数" class="lp-light-tablist">
+            <ui-tabs-tab value="1"><button type="button" class="lp-light-tab">1 核</button></ui-tabs-tab>
+            <ui-tabs-tab value="2"><button type="button" class="lp-light-tab">2 核</button></ui-tabs-tab>
+            <ui-tabs-tab value="4"><button type="button" class="lp-light-tab">4 核</button></ui-tabs-tab>
+          </ui-tabs-list>
+        </ui-tabs>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3">
+        <span class="text-xs font-semibold w-14 shrink-0">内存</span>
+        <ui-tabs default-value="512" data-cfg-mem class="block">
+          <ui-tabs-list aria-label="启动器内存" class="lp-light-tablist">
+            <ui-tabs-tab value="128"><button type="button" class="lp-light-tab">128 MiB</button></ui-tabs-tab>
+            <ui-tabs-tab value="512"><button type="button" class="lp-light-tab">512 MiB</button></ui-tabs-tab>
+            <ui-tabs-tab value="1024"><button type="button" class="lp-light-tab">1024 MiB</button></ui-tabs-tab>
+          </ui-tabs-list>
+        </ui-tabs>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 gap-3 content-center">
+      <label class="lp-cfg-switch-row">
+        <ui-switch default-checked data-cfg-net class="lp-cfg-sw">
+          <ui-switch-thumb class="lp-cfg-thumb"></ui-switch-thumb>
+        </ui-switch>
+        <span>客户机网络</span>
+      </label>
+
+      <label class="lp-cfg-switch-row">
+        <ui-switch default-checked data-cfg-data class="lp-cfg-sw">
+          <ui-switch-thumb class="lp-cfg-thumb"></ui-switch-thumb>
+        </ui-switch>
+        <span>持久数据盘</span>
+      </label>
+
+      <label class="lp-cfg-switch-row">
+        <ui-switch default-checked data-cfg-jit class="lp-cfg-sw">
+          <ui-switch-thumb class="lp-cfg-thumb"></ui-switch-thumb>
+        </ui-switch>
+        <span>Wasm JIT 编译</span>
+      </label>
+
+      <label class="lp-cfg-switch-row">
+        <ui-switch default-checked data-cfg-gl class="lp-cfg-sw">
+          <ui-switch-thumb class="lp-cfg-thumb"></ui-switch-thumb>
+        </ui-switch>
+        <span>Guest GL 加速</span>
+      </label>
+    </div>
+  </div>
+
+  <div class="mt-5 pt-4 border-t flex flex-wrap items-center gap-3" style="border-color: var(--lp-hair);">
+    <code class="lp-cfg-url flex-1 min-w-0 truncate" data-cfg-url>https://unkernel.dev/?cpus=4&amp;mem=512</code>
+    <ui-button data-cfg-copy-wrap class="shrink-0">
+      <button type="button" class="lp-btn lp-btn-line lp-btn-sm" aria-label="复制启动链接">
+        <Icon name="ph:copy" class="h-3.5 w-3.5" />
+        <span data-cfg-copy-label>复制链接</span>
+      </button>
+    </ui-button>
+    <a class="lp-btn lp-btn-solid lp-btn-sm shrink-0" href="https://unkernel.dev/?cpus=4&mem=512" target="_blank" rel="noopener" data-cfg-launch>
+      按此配置启动
+      <Icon name="ph:arrow-up-right" class="h-3.5 w-3.5" />
+    </a>
+  </div>
+</div>
+
+<style>
+  .lp-cfg-box {
+    border: 1px solid var(--lp-hair);
+    border-radius: 14px;
+    padding: 20px 22px;
+    background: var(--lp-surface);
+  }
+  .lp-cfg-switch-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    font-size: 12.5px;
+    color: var(--lp-ink);
+    user-select: none;
+  }
+  .lp-cfg-sw {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+    width: 34px;
+    height: 18px;
+    border-radius: 999px;
+    border: 1px solid var(--lp-hair-strong);
+    background: var(--lp-paper);
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .lp-cfg-sw[data-checked] {
+    background: var(--lp-iris);
+    border-color: var(--lp-iris);
+  }
+  .lp-cfg-thumb {
+    position: absolute;
+    top: 1px;
+    inset-inline-start: 1px;
+    width: 14px;
+    height: 14px;
+    border-radius: 999px;
+    background: var(--lp-ink);
+    transition: inset-inline-start 0.15s ease, background 0.15s ease;
+  }
+  .lp-cfg-sw[data-checked] .lp-cfg-thumb {
+    inset-inline-start: 17px;
+    background: #ffffff;
+  }
+  .lp-cfg-url {
+    border: 1px solid var(--lp-hair);
+    border-radius: 8px;
+    padding: 7px 12px;
+    background: var(--lp-paper);
+    font-family: var(--nb-font-mono);
+    font-size: 12px;
+    color: var(--lp-iris);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lp-cfg-sw,
+    .lp-cfg-thumb {
+      transition: none;
+    }
+  }
+</style>

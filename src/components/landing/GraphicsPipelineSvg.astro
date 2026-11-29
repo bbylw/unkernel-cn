@@ -1,0 +1,208 @@
+---
+---
+
+<div class="lp-gfx-stage mb-6" data-gfx-stage>
+  <ui-tabs default-value="webgl2" data-lp-tabs data-gfx-tabs class="block">
+    <div class="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b" style="border-color: var(--lp-hair);">
+      <div>
+        <p class="lp-card-kicker">交互式渲染管线图解</p>
+        <p class="mt-0.5 text-xs lp-muted">切换查看 WebGL2、WebGPU 与页面内 Wayland 合成器的像素通路</p>
+      </div>
+      <ui-tabs-list aria-label="图形渲染管线演示" class="lp-light-tablist">
+        <ui-tabs-tab value="webgl2"><button type="button" class="lp-light-tab">WebGL2 · virtio-gpu</button></ui-tabs-tab>
+        <ui-tabs-tab value="webgpu"><button type="button" class="lp-light-tab">WebGPU · Vulkan 1.2</button></ui-tabs-tab>
+        <ui-tabs-tab value="wayland"><button type="button" class="lp-light-tab">Wayland · wland 桌面</button></ui-tabs-tab>
+      </ui-tabs-list>
+    </div>
+
+    <ui-tabs-panel value="webgl2" class="block">
+      <svg
+        viewBox="0 0 840 210"
+        class="w-full max-w-full h-auto block rounded-xl"
+        style="background: var(--lp-term-bg);"
+        role="img"
+        aria-label="Debian Mesa virgl 经 virglrenderer.wasm 到浏览器 WebGL2 的渲染管线图"
+      >
+        <defs>
+          <pattern id="gfx-grid-webgl2" width="24" height="24" patternUnits="userSpaceOnUse">
+            <path d="M 24 0 L 0 0 0 24" fill="none" stroke="rgba(168,152,216,0.08)" stroke-width="1" />
+          </pattern>
+        </defs>
+        <rect width="840" height="210" rx="12" fill="url(#gfx-grid-webgl2)" />
+
+        <g transform="translate(26, 48)">
+          <rect width="166" height="114" rx="10" fill="#17163b" stroke="#4a3f82" />
+          <text x="14" y="28" fill="#9ff09f" font-size="10" font-family="var(--nb-font-mono)">GUEST · DEBIAN 13</text>
+          <text x="14" y="54" fill="#f2f0f7" font-size="14" font-weight="700" font-family="var(--nb-font-sans)">Mesa virgl</text>
+          <text x="14" y="76" fill="#c2bee0" font-size="11" font-family="var(--nb-font-mono)">/dev/dri/renderD128</text>
+          <text x="14" y="96" fill="#9e9ac4" font-size="10.5" font-family="var(--nb-font-mono)">kmscube · glmark2</text>
+        </g>
+
+        <path d="M 192 105 L 258 105" stroke="#7a68c8" stroke-width="2" stroke-dasharray="6 5" class="lp-pulse-line" />
+        <polygon points="258,100 268,105 258,110" fill="#9ff09f" />
+
+        <g transform="translate(268, 48)">
+          <rect width="186" height="114" rx="10" fill="#241640" stroke="#7a68c8" />
+          <text x="14" y="28" fill="#ffd45a" font-size="10" font-family="var(--nb-font-mono)">WASM RENDERER</text>
+          <text x="14" y="54" fill="#f4eccc" font-size="14" font-weight="700" font-family="var(--nb-font-sans)">virglrenderer</text>
+          <text x="14" y="76" fill="#d5c7fb" font-size="11" font-family="var(--nb-font-mono)">Emscripten .wasm</text>
+          <text x="14" y="96" fill="#b9ace6" font-size="10.5" font-family="var(--nb-font-mono)">按需惰性加载</text>
+        </g>
+
+        <path d="M 454 105 L 520 105" stroke="#9ff3ff" stroke-width="2" stroke-dasharray="6 5" class="lp-pulse-line" />
+        <polygon points="520,100 530,105 520,110" fill="#9ff3ff" />
+
+        <g transform="translate(530, 30)">
+          <rect width="284" height="150" rx="10" fill="#111228" stroke="#3c386e" />
+          <text x="16" y="26" fill="#9ff3ff" font-size="10" font-family="var(--nb-font-mono)">BROWSER · WEBGL2 CANVAS</text>
+          <text x="16" y="52" fill="#f2f0f7" font-size="14" font-weight="700" font-family="var(--nb-font-sans)">零回读纹理直出</text>
+          <text x="16" y="74" fill="#c2bee0" font-size="11" font-family="var(--nb-font-mono)">GL 2.1 / GLES 3.0</text>
+          <text x="16" y="96" fill="#9e9ac4" font-size="10.5" font-family="var(--nb-font-mono)">vm.gl.gpu.drawFrame(ctx)</text>
+
+          <g transform="translate(218, 76)" class="lp-cube-float">
+            <polygon points="0,-32 28,-16 0,0 -28,-16" fill="rgba(168,152,216,0.28)" stroke="#cbb9ff" stroke-width="1.5" />
+            <polygon points="-28,-16 0,0 0,32 -28,16" fill="rgba(159,243,255,0.18)" stroke="#9ff3ff" stroke-width="1.5" />
+            <polygon points="28,-16 0,0 0,32 28,16" fill="rgba(159,240,159,0.22)" stroke="#9ff09f" stroke-width="1.5" />
+          </g>
+        </g>
+      </svg>
+    </ui-tabs-panel>
+
+    <ui-tabs-panel value="webgpu" hidden class="block">
+      <svg
+        viewBox="0 0 840 210"
+        class="w-full max-w-full h-auto block rounded-xl"
+        style="background: var(--lp-term-bg);"
+        role="img"
+        aria-label="客户机 Vulkan 1.2 经 kwvk-naga.wasm 转译 WGSL 到浏览器 WebGPU 的管线图"
+      >
+        <defs>
+          <pattern id="gfx-grid-webgpu" width="24" height="24" patternUnits="userSpaceOnUse">
+            <path d="M 24 0 L 0 0 0 24" fill="none" stroke="rgba(168,152,216,0.08)" stroke-width="1" />
+          </pattern>
+        </defs>
+        <rect width="840" height="210" rx="12" fill="url(#gfx-grid-webgpu)" />
+
+        <g transform="translate(26, 48)">
+          <rect width="174" height="114" rx="10" fill="#17163b" stroke="#4a3f82" />
+          <text x="14" y="28" fill="#9ff09f" font-size="10" font-family="var(--nb-font-mono)">VULKAN 1.2 ICD</text>
+          <text x="14" y="54" fill="#f2f0f7" font-size="14" font-weight="700" font-family="var(--nb-font-sans)">kwvk 驱动</text>
+          <text x="14" y="76" fill="#c2bee0" font-size="11" font-family="var(--nb-font-mono)">SPIR-V 着色器</text>
+          <text x="14" y="96" fill="#9e9ac4" font-size="10.5" font-family="var(--nb-font-mono)">vkcube · GTK 4 · SDL</text>
+        </g>
+
+        <path d="M 200 105 L 266 105" stroke="#ffd45a" stroke-width="2" stroke-dasharray="6 5" class="lp-pulse-line" />
+        <polygon points="266,100 276,105 266,110" fill="#ffd45a" />
+
+        <g transform="translate(276, 48)">
+          <rect width="194" height="114" rx="10" fill="#241640" stroke="#7a68c8" />
+          <text x="14" y="28" fill="#ffd45a" font-size="10" font-family="var(--nb-font-mono)">SHADER COMPILER</text>
+          <text x="14" y="54" fill="#f4eccc" font-size="14" font-weight="700" font-family="var(--nb-font-sans)">kwvk-naga.wasm</text>
+          <text x="14" y="76" fill="#d5c7fb" font-size="11" font-family="var(--nb-font-mono)">SPIR-V → WGSL</text>
+          <text x="14" y="96" fill="#b9ace6" font-size="10.5" font-family="var(--nb-font-mono)">首次调用自动加载</text>
+        </g>
+
+        <path d="M 470 105 L 536 105" stroke="#9ff09f" stroke-width="2" stroke-dasharray="6 5" class="lp-pulse-line" />
+        <polygon points="536,100 546,105 536,110" fill="#9ff09f" />
+
+        <g transform="translate(546, 36)">
+          <rect width="268" height="138" rx="10" fill="#111228" stroke="#3c386e" />
+          <text x="16" y="26" fill="#9ff3ff" font-size="10" font-family="var(--nb-font-mono)">BROWSER · WEBGPU</text>
+          <text x="16" y="52" fill="#f2f0f7" font-size="14" font-weight="700" font-family="var(--nb-font-sans)">WebGPU 硬件管线</text>
+          <g transform="translate(16, 70)">
+            <rect width="68" height="26" rx="6" fill="#2f2a5e" stroke="#7a68c8" />
+            <text x="34" y="17" text-anchor="middle" fill="#f4eccc" font-size="10" font-family="var(--nb-font-mono)">Vertex</text>
+            <rect x="78" width="76" height="26" rx="6" fill="#2f2a5e" stroke="#9ff3ff" />
+            <text x="116" y="17" text-anchor="middle" fill="#9ff3ff" font-size="10" font-family="var(--nb-font-mono)">Fragment</text>
+            <rect x="164" width="72" height="26" rx="6" fill="#1c3c2a" stroke="#9ff09f" />
+            <text x="200" y="17" text-anchor="middle" fill="#9ff09f" font-size="10" font-family="var(--nb-font-mono)">Compute</text>
+          </g>
+          <text x="16" y="118" fill="#9e9ac4" font-size="10.5" font-family="var(--nb-font-mono)">Wayland · X11 · 无头呈现</text>
+        </g>
+      </svg>
+    </ui-tabs-panel>
+
+    <ui-tabs-panel value="wayland" hidden class="block">
+      <div class="relative">
+        <svg
+          viewBox="0 0 840 210"
+          class="w-full max-w-full h-auto block rounded-xl"
+          style="background: var(--lp-term-bg);"
+          data-wayland-svg
+          data-front="foot"
+          role="img"
+          aria-label="wland Wayland 合成器直读客户机内存并在页面桌面呈现独立窗口"
+        >
+          <defs>
+          <pattern id="gfx-grid-webgpu" width="24" height="24" patternUnits="userSpaceOnUse">
+            <path d="M 24 0 L 0 0 0 24" fill="none" stroke="rgba(168,152,216,0.08)" stroke-width="1" />
+          </pattern>
+        </defs>
+        <rect width="840" height="210" rx="12" fill="url(#gfx-grid-webgpu)" />
+
+          <g transform="translate(26, 48)">
+            <rect width="210" height="114" rx="10" fill="#17163b" stroke="#4a3f82" />
+            <text x="14" y="28" fill="#9ff09f" font-size="10" font-family="var(--nb-font-mono)">GUEST MEMORY · /dev/shm</text>
+            <text x="14" y="54" fill="#f2f0f7" font-size="14" font-weight="700" font-family="var(--nb-font-sans)">wland 合成器</text>
+            <text x="14" y="76" fill="#c2bee0" font-size="11" font-family="var(--nb-font-mono)">直读客户机应用像素</text>
+            <text x="14" y="96" fill="#9e9ac4" font-size="10.5" font-family="var(--nb-font-mono)">evdev 键鼠 · ALSA 声音</text>
+          </g>
+
+          <path d="M 236 105 L 316 105" stroke="#9ff09f" stroke-width="2" stroke-dasharray="6 5" class="lp-pulse-line" />
+          <polygon points="316,100 326,105 316,110" fill="#9ff09f" />
+
+          <g transform="translate(326, 20)">
+            <rect width="488" height="170" rx="10" fill="#111228" stroke="#3c386e" />
+            <text x="14" y="22" fill="#c2bee0" font-size="10" font-family="var(--nb-font-mono)">BROWSER DESKTOP · 点击窗口切换前后层级</text>
+
+            <g transform="translate(22, 36)" class="lp-wl-win cursor-pointer" data-wl-win="foot">
+              <rect width="246" height="112" rx="8" fill="#0e0f2e" stroke="#7a68c8" stroke-width="1.5" />
+              <rect width="246" height="22" rx="8" fill="#241640" />
+              <text x="12" y="15" fill="#f4eccc" font-size="10" font-family="var(--nb-font-mono)">foot · Wayland 终端</text>
+              <text x="12" y="44" fill="#9ff09f" font-size="10.5" font-family="var(--nb-font-mono)">$ wland foot</text>
+              <text x="12" y="64" fill="#d3d0ea" font-size="10.5" font-family="var(--nb-font-mono)">[wland] surface attached</text>
+              <text x="12" y="84" fill="#9e9ac4" font-size="10" font-family="var(--nb-font-mono)">Ctrl-A w 切换窗口</text>
+            </g>
+
+            <g transform="translate(224, 52)" class="lp-wl-win cursor-pointer" data-wl-win="glimmer">
+              <rect width="240" height="104" rx="8" fill="#141838" stroke="#9ff3ff" stroke-width="1.5" />
+              <rect width="240" height="22" rx="8" fill="#1b2650" />
+              <text x="12" y="15" fill="#9ff3ff" font-size="10" font-family="var(--nb-font-mono)">glimmer · /dev/fb0 + ALSA</text>
+              <circle cx="52" cy="64" r="18" fill="rgba(255,212,90,0.22)" stroke="#ffd45a" stroke-width="1.5" />
+              <text x="86" y="60" fill="#f2f0f7" font-size="11.5" font-weight="600" font-family="var(--nb-font-sans)">原生图形 + 音频</text>
+              <text x="86" y="78" fill="#c2bee0" font-size="10" font-family="var(--nb-font-mono)">60 fps 页面合成</text>
+            </g>
+          </g>
+        </svg>
+      </div>
+    </ui-tabs-panel>
+  </ui-tabs>
+</div>
+
+<style>
+  .lp-gfx-stage {
+    border: 1px solid var(--lp-hair);
+    border-radius: 14px;
+    padding: 20px 22px;
+    background: var(--lp-surface);
+  }
+  .lp-pulse-line {
+    animation: lp-flow 1.4s linear infinite;
+  }
+  .lp-cube-float {
+    animation: lp-cube 4s ease-in-out infinite;
+  }
+  @keyframes lp-flow {
+    to { stroke-dashoffset: -22; }
+  }
+  @keyframes lp-cube {
+    0%, 100% { transform: translate(218px, 76px); }
+    50% { transform: translate(218px, 70px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lp-pulse-line,
+    .lp-cube-float {
+      animation: none;
+    }
+  }
+</style>

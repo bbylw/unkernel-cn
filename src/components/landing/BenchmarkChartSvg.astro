@@ -1,0 +1,235 @@
+---
+interface Props {
+  variant?: "syscalls" | "jit";
+}
+
+const { variant = "syscalls" } = Astro.props;
+
+const groups = [
+  {
+    id: "getppid",
+    title: "getppid 系统调用",
+    unit: "ns",
+    badge: "比 QEMU 快 9.7×",
+    bars: [
+      { key: "native", label: "原生", val: 110, logPct: 50, linPct: 7, color: "var(--lp-mint)" },
+      { key: "unkernel", label: "unkernel", val: 172, logPct: 55, linPct: 10, color: "var(--lp-iris)" },
+      { key: "qemu-user", label: "qemu-user", val: 320, logPct: 62, linPct: 19, color: "var(--lp-amber)" },
+      { key: "qemu-sys", label: "qemu-system", val: 1662, logPct: 81, linPct: 100, color: "var(--lp-faint)" },
+    ],
+  },
+  {
+    id: "read64",
+    title: "/dev/zero 读取 64 B",
+    unit: "ns",
+    badge: "比 QEMU 快 13.1×",
+    bars: [
+      { key: "native", label: "原生", val: 161, logPct: 54, linPct: 7, color: "var(--lp-mint)" },
+      { key: "unkernel", label: "unkernel", val: 172, logPct: 55, linPct: 8, color: "var(--lp-iris)" },
+      { key: "qemu-user", label: "qemu-user", val: 481, logPct: 66, linPct: 21, color: "var(--lp-amber)" },
+      { key: "qemu-sys", label: "qemu-system", val: 2247, logPct: 84, linPct: 100, color: "var(--lp-faint)" },
+    ],
+  },
+  {
+    id: "pipe",
+    title: "管道写入 + 读取",
+    unit: "ns",
+    badge: "比 QEMU 快 15.1×",
+    bars: [
+      { key: "native", label: "原生", val: 417, logPct: 65, linPct: 6, color: "var(--lp-mint)" },
+      { key: "unkernel", label: "unkernel", val: 482, logPct: 66, linPct: 7, color: "var(--lp-iris)" },
+      { key: "qemu-user", label: "qemu-user", val: 1032, logPct: 75, linPct: 14, color: "var(--lp-amber)" },
+      { key: "qemu-sys", label: "qemu-system", val: 7256, logPct: 98, linPct: 100, color: "var(--lp-faint)" },
+    ],
+  },
+  {
+    id: "fork",
+    title: "fork + exit + wait",
+    unit: "µs",
+    badge: "快于原生 · 比 QEMU 快 20.7×",
+    bars: [
+      { key: "native", label: "原生", val: 73, logPct: 45, linPct: 6, color: "var(--lp-mint)" },
+      { key: "unkernel", label: "unkernel", val: 57, logPct: 42, linPct: 5, color: "var(--lp-iris)" },
+      { key: "qemu-user", label: "qemu-user", val: 537, logPct: 68, linPct: 46, color: "var(--lp-amber)" },
+      { key: "qemu-sys", label: "qemu-system", val: 1178, logPct: 77, linPct: 100, color: "var(--lp-faint)" },
+    ],
+  },
+];
+
+const BAR_MAX_W = 390;
+const BAR_X = 188;
+---
+
+{variant === "syscalls" ? (
+  <div class="lp-svg-card mb-6" data-bench-chart>
+    <div class="flex flex-wrap items-center justify-between gap-3 pb-4 mb-4 border-b" style="border-color: var(--lp-hair);">
+      <div>
+        <p class="lp-card-kicker">交互式延时对比图（越短越快）</p>
+        <p class="mt-0.5 text-xs lp-muted">Node 实测数据 · 支持切换对数刻度与线性比例</p>
+      </div>
+      <ui-tabs default-value="log" data-bench-scale class="block">
+        <ui-tabs-list aria-label="刻度模式" class="lp-light-tablist">
+          <ui-tabs-tab value="log"><button type="button" class="lp-light-tab">对数刻度</button></ui-tabs-tab>
+          <ui-tabs-tab value="linear"><button type="button" class="lp-light-tab">线性比例</button></ui-tabs-tab>
+        </ui-tabs-list>
+      </ui-tabs>
+    </div>
+
+    <div class="flex flex-wrap gap-4 mb-3 text-[11px] font-mono lp-muted">
+      <span class="inline-flex items-center gap-1.5"><i class="inline-block w-2.5 h-2.5 rounded-xs" style="background: var(--lp-iris);"></i>unkernel (wasm)</span>
+      <span class="inline-flex items-center gap-1.5"><i class="inline-block w-2.5 h-2.5 rounded-xs" style="background: var(--lp-mint);"></i>原生 Linux</span>
+      <span class="inline-flex items-center gap-1.5"><i class="inline-block w-2.5 h-2.5 rounded-xs" style="background: var(--lp-amber);"></i>qemu-user</span>
+      <span class="inline-flex items-center gap-1.5"><i class="inline-block w-2.5 h-2.5 rounded-xs" style="background: var(--lp-faint);"></i>qemu-system</span>
+    </div>
+
+    <svg
+      viewBox="0 0 760 332"
+      class="w-full max-w-full h-auto block select-none"
+      role="img"
+      aria-label="unkernel 与原生 Linux 及 QEMU 的系统调用与 fork 延时对比图"
+    >
+      <g stroke="var(--lp-hair)" stroke-dasharray="3 3" stroke-width="1">
+        <line x1={BAR_X} y1="8" x2={BAR_X} y2="320" />
+        <line x1={BAR_X + BAR_MAX_W * 0.25} y1="8" x2={BAR_X + BAR_MAX_W * 0.25} y2="320" />
+        <line x1={BAR_X + BAR_MAX_W * 0.5} y1="8" x2={BAR_X + BAR_MAX_W * 0.5} y2="320" />
+        <line x1={BAR_X + BAR_MAX_W * 0.75} y1="8" x2={BAR_X + BAR_MAX_W * 0.75} y2="320" />
+        <line x1={BAR_X + BAR_MAX_W} y1="8" x2={BAR_X + BAR_MAX_W} y2="320" />
+      </g>
+
+      {groups.map((g, gi) => {
+        const yBase = 14 + gi * 78;
+        return (
+          <g class="lp-svg-group" data-bench-group={g.id}>
+            <rect
+              x="0"
+              y={yBase - 4}
+              width="760"
+              height="72"
+              rx="8"
+              fill="transparent"
+              class="lp-svg-hover-bg"
+            />
+            <text
+              x="8"
+              y={yBase + 22}
+              fill="var(--lp-ink)"
+              font-size="12"
+              font-weight="600"
+              font-family="var(--nb-font-sans)"
+            >
+              {g.title}
+            </text>
+            <text
+              x="8"
+              y={yBase + 40}
+              fill="var(--lp-iris)"
+              font-size="10.5"
+              font-family="var(--nb-font-mono)"
+            >
+              {g.badge}
+            </text>
+            {g.bars.map((b, bi) => {
+              const by = yBase + bi * 15;
+              const logW = Math.max(8, Math.round((b.logPct / 100) * BAR_MAX_W));
+              const linW = Math.max(8, Math.round((b.linPct / 100) * BAR_MAX_W));
+              return (
+                <g>
+                  <rect
+                    x={BAR_X}
+                    y={by}
+                    width={logW}
+                    height="10"
+                    rx="3"
+                    fill={b.color}
+                    opacity={b.key === "unkernel" ? "1" : "0.78"}
+                    class="lp-bench-bar"
+                    data-log-w={logW}
+                    data-lin-w={linW}
+                    data-bar-x={BAR_X}
+                  />
+                  <text
+                    x={BAR_X + logW + 8}
+                    y={by + 9}
+                    fill={b.key === "unkernel" ? "var(--lp-ink)" : "var(--lp-muted)"}
+                    font-size="10"
+                    font-weight={b.key === "unkernel" ? "700" : "500"}
+                    font-family="var(--nb-font-mono)"
+                    class="lp-bench-val"
+                    data-log-x={BAR_X + logW + 8}
+                    data-lin-x={BAR_X + linW + 8}
+                  >
+                    {b.label} {b.val} {g.unit}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+        );
+      })}
+    </svg>
+  </div>
+) : (
+  <div class="mt-5 pt-5 border-t" style="border-color: var(--lp-hair);">
+    <svg
+      viewBox="0 0 360 124"
+      class="w-full max-w-full h-auto block"
+      role="img"
+      aria-label="OpenSSL AES-128-GCM 约 100 MB/s 与 SHA-256 约 160 MB/s 环形计量图"
+    >
+      <g transform="translate(88, 62)">
+        <circle r="44" fill="none" stroke="var(--lp-hair)" stroke-width="8" />
+        <circle
+          r="44"
+          fill="none"
+          stroke="var(--lp-iris)"
+          stroke-width="8"
+          stroke-linecap="round"
+          stroke-dasharray="276.46"
+          stroke-dashoffset="103"
+          transform="rotate(-90)"
+        />
+        <text y="-3" text-anchor="middle" fill="var(--lp-ink)" font-size="15" font-weight="700" font-family="var(--nb-font-mono)">~100</text>
+        <text y="13" text-anchor="middle" fill="var(--lp-muted)" font-size="9.5" font-family="var(--nb-font-mono)">MB/s · AES</text>
+      </g>
+      <g transform="translate(272, 62)">
+        <circle r="44" fill="none" stroke="var(--lp-hair)" stroke-width="8" />
+        <circle
+          r="44"
+          fill="none"
+          stroke="var(--lp-mint)"
+          stroke-width="8"
+          stroke-linecap="round"
+          stroke-dasharray="276.46"
+          stroke-dashoffset="48"
+          transform="rotate(-90)"
+        />
+        <text y="-3" text-anchor="middle" fill="var(--lp-ink)" font-size="15" font-weight="700" font-family="var(--nb-font-mono)">~160</text>
+        <text y="13" text-anchor="middle" fill="var(--lp-muted)" font-size="9.5" font-family="var(--nb-font-mono)">MB/s · SHA</text>
+      </g>
+    </svg>
+  </div>
+)}
+
+<style>
+  .lp-svg-card {
+    border: 1px solid var(--lp-hair);
+    border-radius: 12px;
+    padding: 20px 22px;
+    background: var(--lp-surface);
+  }
+  .lp-bench-bar {
+    transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .lp-bench-val {
+    transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .lp-svg-group:hover .lp-svg-hover-bg {
+    fill: color-mix(in srgb, var(--lp-iris) 6%, transparent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lp-bench-bar,
+    .lp-bench-val {
+      transition: none;
+    }
+  }
+</style>

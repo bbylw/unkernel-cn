@@ -234,6 +234,42 @@ describe("agent-ready interface", () => {
           <ui-accordion-panel hidden>JSPI</ui-accordion-panel>
         </ui-accordion-item>
       </ui-accordion>
+
+      <ui-button><button type="button" aria-label="重播终端输出">重播</button></ui-button>
+
+      <ui-tabs default-value="log">
+        <ui-tabs-list aria-label="刻度模式">
+          <ui-tabs-tab value="log"><button type="button">对数刻度</button></ui-tabs-tab>
+          <ui-tabs-tab value="linear"><button type="button">线性比例</button></ui-tabs-tab>
+        </ui-tabs-list>
+      </ui-tabs>
+
+      <ui-tabs default-value="webgl2">
+        <ui-tabs-list aria-label="图形渲染管线演示">
+          <ui-tabs-tab value="webgl2"><button type="button">WebGL2 · virtio-gpu</button></ui-tabs-tab>
+          <ui-tabs-tab value="webgpu"><button type="button">WebGPU · Vulkan 1.2</button></ui-tabs-tab>
+        </ui-tabs-list>
+        <ui-tabs-panel value="webgl2">gl</ui-tabs-panel>
+        <ui-tabs-panel value="webgpu" hidden>gpu</ui-tabs-panel>
+      </ui-tabs>
+
+      <ui-tabs default-value="4">
+        <ui-tabs-list aria-label="启动器核数">
+          <ui-tabs-tab value="1"><button type="button">1 核</button></ui-tabs-tab>
+          <ui-tabs-tab value="4"><button type="button">4 核</button></ui-tabs-tab>
+        </ui-tabs-list>
+      </ui-tabs>
+
+      <ui-tabs default-value="512">
+        <ui-tabs-list aria-label="启动器内存">
+          <ui-tabs-tab value="512"><button type="button">512 MiB</button></ui-tabs-tab>
+          <ui-tabs-tab value="1024"><button type="button">1024 MiB</button></ui-tabs-tab>
+        </ui-tabs-list>
+      </ui-tabs>
+
+      <label><ui-switch default-checked><ui-switch-thumb></ui-switch-thumb></ui-switch><span>客户机网络</span></label>
+      <label><ui-switch default-checked><ui-switch-thumb></ui-switch-thumb></ui-switch><span>持久数据盘</span></label>
+      <ui-button><button type="button" aria-label="复制启动链接">复制链接</button></ui-button>
     `;
     await tick();
 
@@ -244,7 +280,15 @@ describe("agent-ready interface", () => {
 
     for (const expected of [
       "终端场景示例",
+      "重播终端输出",
       "性能与对比视图",
+      "刻度模式",
+      "图形渲染管线演示",
+      "启动器核数",
+      "启动器内存",
+      "客户机网络",
+      "持久数据盘",
+      "复制启动链接",
       "SDK 代码示例",
       "复制 SDK 代码",
       "CLI 命令预设",
@@ -258,6 +302,11 @@ describe("agent-ready interface", () => {
       steps: [
         { ref: "终端场景示例", action: "setValue", args: ["GPU & Wayland"] },
         { ref: "性能与对比视图", action: "setValue", args: ["Wasm JIT & 密码加速"] },
+        { ref: "刻度模式", action: "setValue", args: ["线性比例"] },
+        { ref: "图形渲染管线演示", action: "setValue", args: ["WebGPU · Vulkan 1.2"] },
+        { ref: "启动器核数", action: "setValue", args: ["1 核"] },
+        { ref: "启动器内存", action: "setValue", args: ["1024 MiB"] },
+        { ref: "客户机网络", action: "toggle" },
         { ref: "SDK 代码示例", action: "setValue", args: ["vsock & shm"] },
         { ref: "CLI 命令预设", action: "setValue", args: ["Debian 13"] },
         { ref: "技术问答与工程边界", action: "toggle", args: ["why-jspi"] },

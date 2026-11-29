@@ -3,6 +3,10 @@ import BaseLayout from "@/layouts/BaseLayout.astro";
 import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import SearchTrigger from "@/components/ui/search/SearchTrigger.astro";
+import BenchmarkChartSvg from "@/components/landing/BenchmarkChartSvg.astro";
+import GraphicsPipelineSvg from "@/components/landing/GraphicsPipelineSvg.astro";
+import ArchDiagramSvg from "@/components/landing/ArchDiagramSvg.astro";
+import BrowserConfigurator from "@/components/landing/BrowserConfigurator.astro";
 
 const stats = [
   { value: "70", unit: "ms", label: "内核到达 /init", note: "0.3 s 到 Alpine shell · 约 10 MB 下载" },
@@ -157,14 +161,6 @@ const graphicsCards = [
     body: "wland 合成器在页面中直接从客户机内存读取像素，让 foot 等 Wayland 应用以独立桌面窗口呈现，并配齐 /dev/fb0、evdev 键鼠触摸与 ALSA 音频。",
     code: "sudo apt-get install -y foot && wland foot",
   },
-];
-
-const browserPresets = [
-  { label: "标准桌面", href: "https://unkernel.dev/" },
-  { label: "4 核 SMP", href: "https://unkernel.dev/?cpus=4" },
-  { label: "512 MiB 内存", href: "https://unkernel.dev/?mem=512" },
-  { label: "纯净无持久盘", href: "https://unkernel.dev/?data=0" },
-  { label: "离线无网络", href: "https://unkernel.dev/?net=0" },
 ];
 
 const archLayers = [
@@ -435,10 +431,9 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
   <div class="lp">
     <header class="lp-header">
       <div class="mx-auto flex h-16 max-w-[1120px] items-center justify-between gap-4 px-5 sm:px-8">
-        <a href="/" class="flex shrink-0 items-center gap-2.5 no-underline" aria-label="unkernel 中文首页">
+        <a href="/" class="flex shrink-0 items-center gap-2.5 no-underline" aria-label="unkernel 首页">
           <img src="/unkernel-logo.svg" alt="" width="30" height="30" class="h-[30px] w-[30px]" />
           <span class="lp-wordmark">unkernel</span>
-          <span class="lp-chip-zh">中文</span>
         </a>
 
         <nav class="hidden items-center gap-6 md:flex" aria-label="主导航">
@@ -534,7 +529,21 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
           </div>
 
           <div class="relative min-w-0">
-            <ui-tabs default-value="alpine" data-lp-tabs class="lp-term block">
+            <svg
+              viewBox="0 0 420 280"
+              class="pointer-events-none absolute -top-8 -right-8 w-80 h-auto opacity-35 -z-0"
+              aria-hidden="true"
+            >
+              <g fill="none" stroke="var(--lp-iris)" stroke-width="1">
+                <path d="M 40 20 H 180 L 210 50 H 380" />
+                <path d="M 80 70 H 220 L 245 95 H 395" />
+                <path d="M 140 120 H 290 L 315 145 H 400" />
+                <circle cx="40" cy="20" r="3" fill="var(--lp-mint)" />
+                <circle cx="380" cy="50" r="3" fill="var(--lp-iris)" />
+                <circle cx="395" cy="95" r="3" fill="var(--lp-mint)" />
+              </g>
+            </svg>
+            <ui-tabs default-value="alpine" data-lp-tabs data-hero-term class="lp-term relative z-10 block">
               <div class="lp-term-bar">
                 <span class="lp-term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
                 <ui-tabs-list aria-label="终端场景示例" class="lp-dark-tablist">
@@ -544,6 +553,12 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
                     </ui-tabs-tab>
                   ))}
                 </ui-tabs-list>
+                <ui-button data-term-replay-wrap class="ml-auto shrink-0">
+                  <button type="button" class="lp-copy-sm" aria-label="重播终端输出">
+                    <Icon name="ph:arrow-clockwise" class="h-3.5 w-3.5" />
+                    <span>重播</span>
+                  </button>
+                </ui-button>
               </div>
               {terminalScenarios.map((s, i) => (
                 <ui-tabs-panel value={s.value} hidden={i !== 0} class="block">
@@ -605,6 +620,7 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
             </ui-tabs-list>
 
             <ui-tabs-panel value="syscalls" class="block">
+              <BenchmarkChartSvg variant="syscalls" />
               <div class="lp-table-wrap">
                 <table class="lp-table">
                   <caption class="sr-only">Node 下各方案系统调用与 fork 耗时对比</caption>
@@ -681,6 +697,7 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
                       <strong class="mt-1 block font-mono text-2xl">~160 <span class="text-xs lp-iris-text">MB/s</span></strong>
                     </div>
                   </div>
+                  <BenchmarkChartSvg variant="jit" />
                   <p class="mt-5 text-[11.5px] leading-relaxed lp-faint">
                     诚实边界：纯计算密集型任务仍明显落后原生（主索引 `apk search` 约 0.8 s，`apk add python3` 约 3.4 s）。
                   </p>
@@ -762,6 +779,8 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
             </p>
           </div>
 
+          <GraphicsPipelineSvg />
+
           <div class="grid gap-5 lg:grid-cols-3">
             {graphicsCards.map((card) => (
               <article class="lp-gfx-card">
@@ -773,20 +792,7 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
             ))}
           </div>
 
-          <div class="lp-presets-bar">
-            <div>
-              <p class="text-sm font-semibold">一键以不同模式启动在线桌面</p>
-              <p class="mt-0.5 text-xs lp-muted">通过 URL 参数直接配置 vCPU 核数、客户机内存、持久盘与网络开关：</p>
-            </div>
-            <div class="flex flex-wrap gap-2">
-              {browserPresets.map((p) => (
-                <a class="lp-preset-link" href={p.href} target="_blank" rel="noopener">
-                  {p.label}
-                  <Icon name="ph:arrow-up-right" class="h-3 w-3" />
-                </a>
-              ))}
-            </div>
-          </div>
+          <BrowserConfigurator />
         </div>
       </section>
 
@@ -799,44 +805,13 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
               这条分界线决定了 unkernel 的性能与兼容性：系统调用不经过模拟层，程序也不必为 wasm 重新构建。
             </p>
 
-            <div class="mt-8 lp-arch" aria-label="unkernel 的组成结构示意">
-              <div class="lp-arch-head">
-                <span class="lp-arch-file">unkernel.wasm</span>
-                <span class="lp-arch-tag">单个模块</span>
-              </div>
-
-              <div class="lp-node">
-                <div class="lp-node-row">
-                  <span class="lp-node-title">未修改的 aarch64 程序</span>
-                  <span class="lp-node-chip">Alpine / Debian</span>
-                </div>
-                <p class="lp-node-note">发行版二进制、Node / Python / OpenSSL / Mesa——原样运行</p>
-              </div>
-
-              <div class="lp-link"><span>解释执行 + Wasm JIT</span></div>
-
-              <div class="lp-node lp-node-mid">
-                <div class="lp-node-row">
-                  <span class="lp-node-title">kwemu</span>
-                  <span class="lp-node-chip">aarch64 CPU · Zig</span>
-                </div>
-                <p class="lp-node-note">逐条执行或编译热点块，遍历内核 Sv48 页表</p>
-              </div>
-
-              <div class="lp-link"><span>系统调用直接返回内核</span></div>
-
-              <div class="lp-node lp-node-kernel">
-                <div class="lp-node-row">
-                  <span class="lp-node-title">Linux 7.x 内核</span>
-                  <span class="lp-node-chip lp-node-chip-light">原生 wasm · JSPI</span>
-                </div>
-                <p class="lp-node-note">MMU · 调度 · ext4 / overlayfs · TCP/IP · cgroups · 5 大半虚拟化驱动</p>
-              </div>
+            <div class="mt-8">
+              <ArchDiagramSvg />
             </div>
           </div>
 
-          <div class="lg:pt-4">
-            <ui-tabs default-value="kernel" data-lp-tabs class="block">
+          <div class="lg:pt-4 min-w-0">
+            <ui-tabs default-value="kernel" data-lp-tabs data-arch-tabs class="block">
               <ui-tabs-list aria-label="架构分层详情" class="lp-light-tablist mb-5">
                 {archLayers.map((layer) => (
                   <ui-tabs-tab value={layer.value}>
@@ -1044,10 +1019,9 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
       <div class="lp-wrap">
         <div class="grid gap-10 py-14 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr]">
           <div>
-            <a href="/" class="flex items-center gap-2.5 no-underline" aria-label="unkernel 中文首页">
+            <a href="/" class="flex items-center gap-2.5 no-underline" aria-label="unkernel 首页">
               <img src="/unkernel-logo.svg" alt="" width="26" height="26" class="h-[26px] w-[26px]" />
               <span class="lp-wordmark">unkernel</span>
-              <span class="lp-chip-zh">中文</span>
             </a>
             <p class="mt-4 max-w-[24rem] text-[13px] leading-[1.85] lp-muted">
               把 Linux 内核编译成 WebAssembly，在 Node 与浏览器里运行未经修改的 aarch64 程序。
@@ -1081,7 +1055,7 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
   </div>
 </BaseLayout>
 
-<style>
+<style is:global>
   .lp {
     --lp-paper: #faf8f3;
     --lp-surface: #fffefb;
@@ -1109,7 +1083,7 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
     font-family: var(--nb-font-sans);
   }
 
-  :global([data-mode="dark"]) .lp {
+  [data-mode="dark"] .lp {
     --lp-paper: #0b0a12;
     --lp-surface: #12111b;
     --lp-tint: #0f0e17;
@@ -1146,16 +1120,6 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
     font-weight: 600;
     letter-spacing: -0.02em;
     color: var(--lp-ink);
-  }
-  .lp-chip-zh {
-    border: 1px solid var(--lp-hair-strong);
-    border-radius: 999px;
-    padding: 1px 7px;
-    font-family: var(--nb-font-mono);
-    font-size: 10px;
-    line-height: 1.5;
-    letter-spacing: 0.06em;
-    color: var(--lp-muted);
   }
   .lp-navlink {
     font-size: 13px;
@@ -1311,7 +1275,7 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
     background: #ffffff12;
     color: #ffffff;
   }
-  :global(ui-tabs-tab[data-selected]) .lp-dark-tab {
+  .lp-dark-tab[data-selected] {
     background: #2f2a5e;
     color: #f4eccc;
   }
@@ -1340,7 +1304,7 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
   .lp-light-tab:hover {
     color: var(--lp-ink);
   }
-  :global(ui-tabs-tab[data-selected]) .lp-light-tab {
+  .lp-light-tab[data-selected] {
     background: var(--lp-iris-wash);
     color: var(--lp-iris);
     font-weight: 600;
@@ -1942,10 +1906,10 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
     color: #d7d4ea;
   }
   .lp-code code { font-family: inherit; }
-  .lp-code :global(.c-key) { color: #c4a7ff; }
-  .lp-code :global(.c-str) { color: #9ff09f; }
-  .lp-code :global(.c-fn) { color: #ffe27a; }
-  .lp-code :global(.c-com) { color: var(--lp-term-dim); }
+  .lp-code .c-key { color: #c4a7ff; }
+  .lp-code .c-str { color: #9ff09f; }
+  .lp-code .c-fn { color: #ffe27a; }
+  .lp-code .c-com { color: var(--lp-term-dim); }
   .lp-code-foot {
     display: flex;
     align-items: center;
@@ -2085,7 +2049,7 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
   }
   .lp-faq-trigger:hover { background: var(--lp-iris-wash); }
   .lp-faq-caret { transition: transform 0.2s ease; color: var(--lp-muted); }
-  :global(ui-accordion-item[data-open]) .lp-faq-caret { transform: rotate(180deg); }
+  ui-accordion-item[data-open] .lp-faq-caret { transform: rotate(180deg); }
   .lp-faq-panel {
     padding: 0 20px 18px;
     font-size: 13px;
@@ -2197,8 +2161,9 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
   import "@ui-sdk/web/button";
   import "@ui-sdk/web/drawer";
   import "@ui-sdk/web/tabs";
+  import "@ui-sdk/web/switch";
   import "@ui-sdk/web/accordion";
-  import type { UiDrawerElement } from "@ui-sdk/web";
+  import type { UiDrawerElement, UiSwitchElement, UiTabsElement } from "@ui-sdk/web";
   import { mount } from "@cloudflare/nimbus-docs/client";
   import { notify } from "@/lib/toast";
 
@@ -2245,5 +2210,188 @@ const mark = { ok: "✓", mid: "~", no: "×" } as const;
     };
     drawer.addEventListener("click", onLinkClick);
     return () => drawer.removeEventListener("click", onLinkClick);
+  });
+
+  mount("[data-bench-chart]", (root) => {
+    const scaleTabs = root.querySelector<UiTabsElement>("[data-bench-scale]");
+    if (!scaleTabs) return () => {};
+    const onValueChange = (event: Event) => {
+      const mode = (event as CustomEvent<{ value: string | null }>).detail.value;
+      const useLinear = mode === "linear";
+      root.querySelectorAll<SVGRectElement>(".lp-bench-bar").forEach((bar) => {
+        const w = useLinear ? bar.dataset.linW : bar.dataset.logW;
+        if (w) bar.setAttribute("width", w);
+      });
+      root.querySelectorAll<SVGTextElement>(".lp-bench-val").forEach((txt) => {
+        const x = useLinear ? txt.dataset.linX : txt.dataset.logX;
+        if (x) txt.setAttribute("x", x);
+      });
+    };
+    scaleTabs.addEventListener("valuechange", onValueChange);
+    return () => scaleTabs.removeEventListener("valuechange", onValueChange);
+  });
+
+  mount("[data-wayland-svg]", (svg) => {
+    const onClick = (event: Event) => {
+      const win = (event.target as Element | null)?.closest<SVGGElement>("[data-wl-win]");
+      if (!win || !win.parentNode) return;
+      win.parentNode.appendChild(win);
+      svg.dataset.front = win.dataset.wlWin ?? "foot";
+    };
+    svg.addEventListener("click", onClick);
+    return () => svg.removeEventListener("click", onClick);
+  });
+
+  mount("[data-arch-wrap]", (wrap) => {
+    const svg = wrap.querySelector<SVGSVGElement>("[data-arch-svg]");
+    const tabs = document.querySelector<UiTabsElement>("[data-arch-tabs]");
+    if (!svg || !tabs) return () => {};
+
+    const onSvgClick = (event: Event) => {
+      const layer = (event.target as Element | null)?.closest<SVGGElement>("[data-arch-layer]");
+      const value = layer?.dataset.archLayer;
+      if (!value) return;
+      tabs.value = value;
+      svg.dataset.activeLayer = value;
+    };
+    const onTabChange = (event: Event) => {
+      const value = (event as CustomEvent<{ value: string | null }>).detail.value;
+      if (value) svg.dataset.activeLayer = value;
+    };
+
+    svg.addEventListener("click", onSvgClick);
+    tabs.addEventListener("valuechange", onTabChange);
+    return () => {
+      svg.removeEventListener("click", onSvgClick);
+      tabs.removeEventListener("valuechange", onTabChange);
+    };
+  });
+
+  mount("[data-browser-cfg]", (root) => {
+    const cpuTabs = root.querySelector<UiTabsElement>("[data-cfg-cpus]");
+    const memTabs = root.querySelector<UiTabsElement>("[data-cfg-mem]");
+    const netSw = root.querySelector<UiSwitchElement>("[data-cfg-net]");
+    const dataSw = root.querySelector<UiSwitchElement>("[data-cfg-data]");
+    const jitSw = root.querySelector<UiSwitchElement>("[data-cfg-jit]");
+    const glSw = root.querySelector<UiSwitchElement>("[data-cfg-gl]");
+    const urlEl = root.querySelector<HTMLElement>("[data-cfg-url]");
+    const launchEl = root.querySelector<HTMLAnchorElement>("[data-cfg-launch]");
+    const copyWrap = root.querySelector<HTMLElement>("[data-cfg-copy-wrap]");
+    const copyLabel = root.querySelector<HTMLElement>("[data-cfg-copy-label]");
+    const cpuTxt = root.querySelector<SVGTextElement>("[data-cfg-cpu-txt]");
+    const memTxt = root.querySelector<SVGTextElement>("[data-cfg-mem-txt]");
+    const memBar = root.querySelector<SVGRectElement>("[data-cfg-mem-bar]");
+    const cpuDots = root.querySelectorAll<SVGRectElement>("[data-cfg-cpu-dots] rect");
+
+    let currentUrl = "https://unkernel.dev/?cpus=4&mem=512";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const sync = () => {
+      const cpus = Number(cpuTabs?.value ?? "4");
+      const mem = Number(memTabs?.value ?? "512");
+      const net = netSw?.checked ?? true;
+      const data = dataSw?.checked ?? true;
+      const jit = jitSw?.checked ?? true;
+      const gl = glSw?.checked ?? true;
+
+      const params = new URLSearchParams();
+      if (cpus !== 1) params.set("cpus", String(cpus));
+      if (mem !== 128) params.set("mem", String(mem));
+      if (!net) params.set("net", "0");
+      if (!data) params.set("data", "0");
+      if (!jit) params.set("jit", "0");
+      if (!gl) params.set("gl", "0");
+      const qs = params.toString();
+      currentUrl = qs ? `https://unkernel.dev/?${qs}` : "https://unkernel.dev/";
+
+      if (urlEl) urlEl.textContent = currentUrl;
+      if (launchEl) launchEl.href = currentUrl;
+      if (cpuTxt) cpuTxt.textContent = `${cpus}C`;
+      if (memTxt) memTxt.textContent = `${mem}M`;
+      if (memBar) memBar.setAttribute("width", mem === 1024 ? "48" : mem === 512 ? "28" : "12");
+      cpuDots.forEach((dot, idx) => {
+        dot.setAttribute("fill", idx < cpus ? "var(--lp-iris)" : "var(--lp-hair)");
+      });
+      const states: Record<string, boolean> = { net, data, jit, gl };
+      Object.entries(states).forEach(([k, on]) => {
+        root.querySelector<SVGCircleElement>(`[data-cfg-dot="${k}"]`)
+          ?.setAttribute("fill", on ? "var(--lp-mint)" : "var(--lp-hair-strong)");
+      });
+    };
+
+    const onCopy = async () => {
+      try {
+        await navigator.clipboard.writeText(currentUrl);
+        if (copyLabel) copyLabel.textContent = "已复制";
+        notify("已复制启动链接", currentUrl);
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (copyLabel) copyLabel.textContent = "复制链接";
+        }, 1600);
+      } catch {
+        if (copyLabel) copyLabel.textContent = "复制失败";
+      }
+    };
+
+    const scheduleSync = () => queueMicrotask(sync);
+
+    void Promise.all([
+      customElements.whenDefined("ui-tabs"),
+      customElements.whenDefined("ui-switch"),
+    ]).then(sync);
+
+    cpuTabs?.addEventListener("valuechange", scheduleSync);
+    memTabs?.addEventListener("valuechange", scheduleSync);
+    netSw?.addEventListener("checkedchange", scheduleSync);
+    dataSw?.addEventListener("checkedchange", scheduleSync);
+    jitSw?.addEventListener("checkedchange", scheduleSync);
+    glSw?.addEventListener("checkedchange", scheduleSync);
+    copyWrap?.addEventListener("action", onCopy);
+
+    return () => {
+      cpuTabs?.removeEventListener("valuechange", scheduleSync);
+      memTabs?.removeEventListener("valuechange", scheduleSync);
+      netSw?.removeEventListener("checkedchange", scheduleSync);
+      dataSw?.removeEventListener("checkedchange", scheduleSync);
+      jitSw?.removeEventListener("checkedchange", scheduleSync);
+      glSw?.removeEventListener("checkedchange", scheduleSync);
+      copyWrap?.removeEventListener("action", onCopy);
+      if (timer) clearTimeout(timer);
+    };
+  });
+
+  mount("[data-term-replay-wrap]", (wrap) => {
+    let timers: Array<ReturnType<typeof setTimeout>> = [];
+    const clearAll = () => {
+      timers.forEach((t) => clearTimeout(t));
+      timers = [];
+    };
+
+    const onAction = () => {
+      clearAll();
+      const term = wrap.closest("[data-hero-term]");
+      const panel = term?.querySelector<HTMLElement>("ui-tabs-panel:not([hidden])");
+      if (!panel) return;
+      const lines = Array.from(panel.querySelectorAll<HTMLElement>(".lp-line"));
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        lines.forEach((l) => (l.style.opacity = "1"));
+        return;
+      }
+      lines.forEach((l) => {
+        l.style.opacity = "0";
+        l.style.transition = "opacity 160ms ease";
+      });
+      lines.forEach((l, i) => {
+        timers.push(setTimeout(() => {
+          l.style.opacity = "1";
+        }, i * 110));
+      });
+    };
+
+    wrap.addEventListener("action", onAction);
+    return () => {
+      wrap.removeEventListener("action", onAction);
+      clearAll();
+    };
   });
 </script>

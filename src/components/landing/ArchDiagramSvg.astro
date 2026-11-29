@@ -1,0 +1,151 @@
+---
+---
+
+<div class="lp-arch" data-arch-wrap>
+  <div class="lp-arch-head">
+    <span class="lp-arch-file">unkernel.wasm</span>
+    <span class="lp-arch-tag">点击分层查看详情</span>
+  </div>
+
+  <svg
+    viewBox="0 0 540 416"
+    class="w-full max-w-full h-auto block select-none"
+    data-arch-svg
+    data-active-layer="kernel"
+    role="img"
+    aria-label="unkernel 架构分层电路图：aarch64 用户态、kwemu 与 Wasm JIT、Linux 7.x 内核及五大半虚拟化驱动"
+  >
+    <defs>
+      <pattern id="arch-pcb" width="20" height="20" patternUnits="userSpaceOnUse">
+        <circle cx="2" cy="2" r="0.8" fill="var(--lp-hair-strong)" opacity="0.55" />
+      </pattern>
+    </defs>
+
+    <rect width="540" height="416" rx="10" fill="url(#arch-pcb)" />
+
+    <g class="lp-arch-layer cursor-pointer" data-arch-layer="user" aria-hidden="true">
+      <rect x="20" y="14" width="500" height="72" rx="10" class="lp-arch-box" />
+      <text x="38" y="42" fill="var(--lp-ink)" font-size="13.5" font-weight="700" font-family="var(--nb-font-sans)">
+        未修改的 aarch64 用户态程序
+      </text>
+      <text x="38" y="64" fill="var(--lp-muted)" font-size="11" font-family="var(--nb-font-mono)">
+        Alpine 3.24 · Debian 13 · Node / Python / OpenSSL / Mesa
+      </text>
+      <rect x="394" y="28" width="110" height="22" rx="11" class="lp-arch-pill" />
+      <text x="449" y="43" text-anchor="middle" fill="var(--lp-iris)" font-size="10" font-weight="600" font-family="var(--nb-font-mono)">
+        ARMv8.0-A
+      </text>
+    </g>
+
+    <path d="M 180 86 L 180 118 M 360 86 L 360 118" stroke="var(--lp-iris)" stroke-width="1.5" stroke-dasharray="4 4" class="lp-arch-pulse-line" />
+    <rect x="204" y="92" width="132" height="20" rx="10" fill="var(--lp-surface)" stroke="var(--lp-hair-strong)" />
+    <text x="270" y="106" text-anchor="middle" fill="var(--lp-muted)" font-size="9.5" font-family="var(--nb-font-mono)">
+      aarch64 指令流
+    </text>
+
+    <g class="lp-arch-layer cursor-pointer" data-arch-layer="kwemu" aria-hidden="true">
+      <rect x="20" y="118" width="500" height="74" rx="10" class="lp-arch-box lp-arch-box-mid" />
+      <text x="38" y="146" fill="var(--lp-ink)" font-size="13.5" font-weight="700" font-family="var(--nb-font-sans)">
+        kwemu CPU + Wasm JIT
+      </text>
+      <text x="38" y="168" fill="var(--lp-muted)" font-size="11" font-family="var(--nb-font-mono)">
+        Zig 编写 · 2.5–3 亿条/秒 · 热点指令动态编译为 wasm
+      </text>
+      <rect x="386" y="132" width="118" height="22" rx="11" class="lp-arch-pill" />
+      <text x="445" y="147" text-anchor="middle" fill="var(--lp-iris)" font-size="10" font-weight="600" font-family="var(--nb-font-mono)">
+        遍历 Sv48 页表
+      </text>
+    </g>
+
+    <path d="M 180 192 L 180 224 M 360 192 L 360 224" stroke="var(--lp-mint)" stroke-width="1.5" stroke-dasharray="4 4" class="lp-arch-pulse-line" />
+    <rect x="196" y="198" width="148" height="20" rx="10" fill="var(--lp-surface)" stroke="var(--lp-hair-strong)" />
+    <text x="270" y="212" text-anchor="middle" fill="var(--lp-mint)" font-size="9.5" font-weight="600" font-family="var(--nb-font-mono)">
+      零 Trap 系统调用返回
+    </text>
+
+    <g class="lp-arch-layer cursor-pointer" data-arch-layer="kernel" aria-hidden="true">
+      <rect x="20" y="224" width="500" height="80" rx="10" fill="var(--lp-iris-deep)" class="lp-arch-box-kernel" />
+      <text x="38" y="253" fill="#f4eccc" font-size="14" font-weight="700" font-family="var(--nb-font-sans)">
+        Linux 7.x 内核（原生 wasm）
+      </text>
+      <text x="38" y="276" fill="#c7c0e4" font-size="11" font-family="var(--nb-font-mono)">
+        MMU · 调度器 · ext4 / overlayfs · TCP/IP · cgroups · JSPI 栈
+      </text>
+      <rect x="394" y="238" width="110" height="22" rx="11" fill="#2f2259" stroke="#7a68c8" />
+      <text x="449" y="253" text-anchor="middle" fill="#f4eccc" font-size="10" font-weight="600" font-family="var(--nb-font-mono)">
+        SMP · JSPI
+      </text>
+    </g>
+
+    <g stroke="var(--lp-hair-strong)" stroke-width="1.5">
+      <line x1="72" y1="304" x2="72" y2="332" />
+      <line x1="171" y1="304" x2="171" y2="332" />
+      <line x1="270" y1="304" x2="270" y2="332" />
+      <line x1="369" y1="304" x2="369" y2="332" />
+      <line x1="468" y1="304" x2="468" y2="332" />
+    </g>
+
+    <g class="lp-arch-layer cursor-pointer" data-arch-layer="drivers" aria-hidden="true">
+      <rect x="20" y="332" width="500" height="68" rx="10" class="lp-arch-box" />
+      <text x="38" y="354" fill="var(--lp-iris)" font-size="10" font-weight="600" font-family="var(--nb-font-mono)">
+        5 大半虚拟化驱动（直连 JS 宿主）
+      </text>
+      <g transform="translate(32, 364)" font-family="var(--nb-font-mono)" font-size="10">
+        <rect width="84" height="24" rx="6" fill="var(--lp-paper)" stroke="var(--lp-hair-strong)" />
+        <text x="42" y="16" text-anchor="middle" fill="var(--lp-ink)">kwblk</text>
+
+        <rect x="96" width="84" height="24" rx="6" fill="var(--lp-paper)" stroke="var(--lp-hair-strong)" />
+        <text x="138" y="16" text-anchor="middle" fill="var(--lp-ink)">kwnet</text>
+
+        <rect x="192" width="92" height="24" rx="6" fill="var(--lp-paper)" stroke="var(--lp-hair-strong)" />
+        <text x="238" y="16" text-anchor="middle" fill="var(--lp-ink)">kwfb/gpu</text>
+
+        <rect x="296" width="84" height="24" rx="6" fill="var(--lp-paper)" stroke="var(--lp-hair-strong)" />
+        <text x="338" y="16" text-anchor="middle" fill="var(--lp-ink)">kwvsock</text>
+
+        <rect x="392" width="84" height="24" rx="6" fill="var(--lp-paper)" stroke="var(--lp-hair-strong)" />
+        <text x="434" y="16" text-anchor="middle" fill="var(--lp-ink)">kwshm</text>
+      </g>
+    </g>
+  </svg>
+</div>
+
+<style>
+  .lp-arch-box {
+    fill: var(--lp-paper);
+    stroke: var(--lp-hair-strong);
+    stroke-width: 1.25;
+    transition: stroke 0.18s ease, stroke-width 0.18s ease, fill 0.18s ease;
+  }
+  .lp-arch-box-mid {
+    fill: var(--lp-iris-wash);
+    stroke: color-mix(in srgb, var(--lp-iris) 45%, var(--lp-hair));
+  }
+  .lp-arch-box-kernel {
+    stroke: transparent;
+    stroke-width: 2;
+    transition: stroke 0.18s ease;
+  }
+  .lp-arch-pill {
+    fill: var(--lp-surface);
+    stroke: var(--lp-hair-strong);
+  }
+  .lp-arch-pulse-line {
+    animation: lp-arch-flow 1.2s linear infinite;
+  }
+  @keyframes lp-arch-flow {
+    to { stroke-dashoffset: -16; }
+  }
+  :global([data-arch-svg][data-active-layer="user"] [data-arch-layer="user"] .lp-arch-box),
+  :global([data-arch-svg][data-active-layer="kwemu"] [data-arch-layer="kwemu"] .lp-arch-box),
+  :global([data-arch-svg][data-active-layer="drivers"] [data-arch-layer="drivers"] .lp-arch-box) {
+    stroke: var(--lp-iris);
+    stroke-width: 2.25;
+  }
+  :global([data-arch-svg][data-active-layer="kernel"] [data-arch-layer="kernel"] .lp-arch-box-kernel) {
+    stroke: #9ff09f;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .lp-arch-pulse-line { animation: none; }
+  }
+</style>
