@@ -7,7 +7,7 @@ import { tableScroll } from "@cloudflare/nimbus-docs/markdown";
 
 const nimbusConfig = defineNimbusConfig({
   // The Chinese site's canonical origin. Change it when the site moves.
-  site: "https://cn.unkernel.dev",
+  site: "https://unkernel.ndjp.net",
   title: "unkernel 中文",
   description:
     "把真实的 Linux 内核编译成 WebAssembly：在 Node 或浏览器里启动 Alpine、Debian 或你自己的 aarch64 用户态。",

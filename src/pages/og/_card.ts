@@ -29,7 +29,7 @@ const SITE_HOST = (() => {
   try {
     return new URL(import.meta.env.SITE).host;
   } catch {
-    return "cn.unkernel.dev";
+    return "unkernel.ndjp.net";
   }
 })();
 
