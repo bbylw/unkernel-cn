@@ -1,0 +1,38 @@
+---
+title: 磁盘
+description: 挂载 ext4 镜像、http(s) 镜像与持久磁盘。
+sidebar:
+  order: 4
+---
+
+```js
+import { createImageFromKwsparse, createKernel, bundledBoot, openDisk } from "unkernel/node";
+
+const vm = await createKernel({
+  distro,
+  disks: [await openDisk("data.img")], // 数据磁盘，或任何 ext4 镜像或 https:// URL
+});
+```
+
+## 数据磁盘
+
+标签为 `kwdata` 的磁盘就是客户机的持久数据磁盘：根文件系统是只读发行版镜像之上、承载你的改动的 overlay，挂上数据磁盘后，每个发行版都会把自己的改动保存在该磁盘的 `/data/distros/<name>/` 下。
+
+`createImageFromKwsparse(file, template)` 用内核自带的模板（`bundledBoot(module).datadisk`）新建一块数据磁盘。
+
+## 在浏览器中
+
+- `openHttpDisk(url)` 通过 http(s) 以范围请求读取镜像，并把你的写入保存在 IndexedDB 中。
+- `openDataDisk()` 提供 [unkernel.dev](https://unkernel.dev/) 所使用的持久数据磁盘。
+
+## 自己的磁盘
+
+任何实现了 `BlockDevice` 的对象同样可用，而且你自己的磁盘可以作为根：
+
+```js
+const vm = await createKernel({
+  disks: [myDisk],
+  cmdline: "console=hvc0 root=/dev/wda rw",
+  initrd: null,
+});
+```

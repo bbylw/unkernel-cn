@@ -1,0 +1,29 @@
+---
+title: Worker 与 SMP
+description: 把内核放到主线程之外，在一个或多个 CPU 上运行。
+sidebar:
+  order: 10
+---
+
+```js
+const vm = await createKernel({
+  worker: true,
+  distro, // 一个路径或 URL
+  net: { kind: "net", backend: { kind: "direct" } },
+  disks: [{ kind: "file", path: "data.img" }],
+});
+```
+
+内核运行在一个 worker 线程或 Web Worker 里，API 完全相同。磁盘和网络以规格（spec）的形式传入，由 worker 自己构建：Node 上是 `{ kind: "file", path }`，浏览器里是 `{ kind: "http", url }` 和 `{ kind: "data", template: "bundled" }`。输入和帧在可用时通过共享内存传输（由 `vm.transport` 给出）。
+
+<Aside type="caution">
+Worker 模式是实验性的。
+</Aside>
+
+## 多个 CPU
+
+SMP 内核（打了 SMP 补丁的 bundle）用 `cpus: 4` 在多个 CPU 上启动，每个 CPU 各占一个线程，共用同一块共享内存。
+
+在浏览器里，这需要页面开启跨源隔离并设置 `worker: true`，因为一个 CPU 在等待另一个 CPU 时会阻塞，而页面的主线程不允许这样。`webCpuBlocker()` 会说明为什么不行，`vm.stats().cpus` 则给出内核实际拿到了几个 CPU。
+
+在服务器上，`worker: true` 让事件循环保持空闲，并且不损失速度；`cpus: 4` 就能取得更多 CPU 带来的大部分收益（并行工作约 3 倍；8 或 16 个收益很小，而且每个 CPU 都会增加启动时间，并占用 9 MiB 的客户机内存）。`node test/profile.ts` 可以测量你的宿主机，页面里的 `/profile.html` 可以测量浏览器。

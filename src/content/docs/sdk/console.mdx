@@ -1,0 +1,37 @@
+---
+title: 控制台与生命周期
+description: 读写客户机的控制台，并等待它结束。
+sidebar:
+  order: 1
+---
+
+```js
+// vm.output：一个 ReadableStream，包含从启动至今的全部输出，之后继续实时输出
+vm.output.pipeTo(new WritableStream({ write: (b) => process.stdout.write(b) }));
+vm.write("ls /\n"); // 也可以写入 vm.input，一个 WritableStream
+vm.resize(120, 40); // 前台程序会收到 SIGWINCH
+
+await vm.sync(); // 刷写客户机的磁盘
+console.log(vm.stats()); // 内存、磁盘、网络和 JIT 计数
+const { code, reason, kind } = await vm.exited; // stop() 会让它立刻停住
+```
+
+`vm.onOutput(callback)` 是 `vm.output` 的回调形式。
+
+<Aside type="note">
+`stop()` 不会干净地关闭客户机，因此优先在客户机里执行 `poweroff`。
+</Aside>
+
+## 内核日志与程序输出
+
+`ConsoleRouter` 把内核日志行与程序输出区分开：
+
+```js
+import { ConsoleRouter } from "unkernel";
+
+const router = new ConsoleRouter({
+  onKernelLine: (line, { important }) => important && console.warn(line),
+  onUserOutput: (text) => process.stdout.write(text),
+});
+vm.onOutput((bytes) => router.write(bytes));
+```

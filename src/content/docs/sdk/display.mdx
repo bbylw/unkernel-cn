@@ -1,0 +1,49 @@
+---
+title: 显示、输入与声音
+description: 为客户机程序提供帧缓冲、evdev 输入与 ALSA 声音。
+sidebar:
+  order: 8
+---
+
+```js
+import { createKernel, domCodeToLinux, pcmToFloat32 } from "unkernel";
+
+const vm = await createKernel({
+  display: { width: 800, height: 600 }, // 客户机得到 /dev/fb0
+  onDisplay: (mode) => console.log(mode), // 程序打开它（给出模式）或关闭它（null）
+  sound: { onChunk: ({ data, format }) => play(pcmToFloat32(data, format)) },
+});
+
+const frame = vm.frame(); // RGBA，没有程序绘制时为 null
+if (frame) ctx.putImageData(new ImageData(frame.data, frame.width, frame.height), 0, 0);
+
+addEventListener("keydown", (e) => {
+  const key = domCodeToLinux(e.code);
+  if (key && vm.evdev.keyboardOpen) vm.evdev.key(key, true);
+});
+```
+
+## 输入
+
+`evdev` 还提供 `button()`、`move()`、`moveTo()` 和 `wheel()`，用于鼠标或手写板。程序打开键盘和鼠标时，`onInput` 会通知你；在此之前，把按键写入控制台。`readFrame()` 等待一帧新的画面。
+
+## 浏览器中的声音
+
+`createAudioOut()` 用 Web Audio 播放客户机的声音：
+
+```js
+import { createAudioOut, createKernel } from "unkernel/web";
+
+button.hidden = true;
+const audio = createAudioOut({
+  onChange: (state) => {
+    button.hidden = state !== "waiting"; // "click to play"
+  },
+});
+const vm = await createKernel({ sound: audio });
+button.onclick = () => audio.resume(); // 或页面上的任何其他点击或按键
+```
+
+浏览器只有在页面被点击、轻触或按键之后才会出声。在此之前，客户机最近 `holdSeconds`（10）秒播放的内容会被保留：到那时已经结束的片段会完整播放，而流则从现场接入。`audio.muted = true` 可以静音。
+
+一个输出端在同一时间只服务于一个内核，并且会活过它：把它传给下一个内核，或者 `close()` 掉。

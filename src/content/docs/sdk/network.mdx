@@ -1,0 +1,40 @@
+---
+title: 网络
+description: 为客户机的 TCP/IP 协议栈提供一条通向外部的路径。
+sidebar:
+  order: 3
+---
+
+```js
+import { createKernel, directBackend, wispBackend } from "unkernel";
+
+await createKernel({ net: directBackend() }); // Node：宿主机 socket
+await createKernel({ net: wispBackend("wss://wisp.example/") }); // 任何环境：你自己的 Wisp 代理
+```
+
+除非传入 `net`，否则网络是关闭的。客户机运行的是 Linux 自己的 TCP/IP 协议栈，带 DHCP 和 DNS；后端负责承载它的连接。
+
+- **`directBackend()`**（Node）在宿主机上打开真实的 socket。
+- **`wispBackend(servers)`** 经由你自己运行或选择的 [Wisp](https://github.com/MercuryWorkshop/wisp-protocol) 代理（一个 URL，或几个以竞速）。浏览器无法打开裸 TCP socket，所以这是面向 Web 的后端。代理能看到客户机连接的主机名与端口，以及明文 HTTP 内容；来自客户机的 TLS 是端到端的。在 Node 中，如果你的代理会检查 Origin，请传入 `headers`（例如 `{ Origin: "https://your.site" }`）。
+
+任何带有 `connect` 和 `lookup` 方法的对象都能承载客户机的 TCP 与 DNS，因此你可以编写自己的后端。
+
+## Wisp 的限制
+
+Wisp 只承载 TCP 流，别无其他，而且客户机程序能察觉出来：
+
+- **没有半关闭。** 当客户机关闭自己的发送方向（`shutdown(SHUT_WR)`，`nc` 在输入结束时就会这么做）时，服务器并不会被告知。等待服务器先看到文件结尾再应答的客户端会挂住，例如 `echo hi | nc HOST PORT` 连到一个读到结尾才回复的服务器，或者一个带请求正文却没有 Content-Length 的 HTTP/1.0 请求。
+- **没有 DNS。** 名字会解析为 198.18.0.0/15 中的占位地址，服务器在客户机连接时再解析该名字。任何名字都能解析（错误的名字会在连接时以 reset 失败），客户机看到的地址不是宿主机地址，并且每个名字只有一个地址。
+- **没有连接确认。** 连接会立即成功；被拒绝或不可达的宿主机会表现为 reset。
+
+要得到真实地址，可以传入自己的解析器，例如 DNS over HTTPS。它接受一个名字并返回 IPv4 地址，对不存在的名字则以 `{ code: "ENOTFOUND" }` 拒绝：
+
+```js
+await createKernel({ net: wispBackend(servers, { lookup: (name) => resolveOverHttps(name) }) });
+```
+
+要支持半关闭，请基于具备该能力的传输自行实现后端。
+
+<Aside type="note">
+不支持 IPv6，除 DHCP 和 DNS 之外不支持 UDP，也不接受入站连接。要在客户机中访问服务器，请使用 [`vm.connect()` 与 `vm.fetch()`](/sdk/vsock#reach-guest-servers)，它们走 vsock。
+</Aside>

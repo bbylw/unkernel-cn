@@ -1,0 +1,102 @@
+---
+title: 简介
+description: 真实的 Linux 内核，编译为 WebAssembly。启动到 shell 不到一秒。
+sidebar:
+  order: 1
+  label: 简介
+---
+
+unkernel 是 Linux 7.x，被构建为一个带真实 MMU 的单个 wasm 模块。内核本身（系统调用、调度器、内存管理、ext4、TCP/IP）是编译后的代码，而不是模拟出来的，因此程序得到的是 Linux 自己的行为，连边缘情况也不例外。只有用户程序是模拟执行的：未经修改的 aarch64（arm64）Linux 二进制，所以 Alpine 和 Debian 的软件包可以原样运行。
+
+打开一个页面，你就得到一台 Linux 机器：shell、包管理器、持久磁盘、网络访问，以及一块带声音的屏幕。它完全运行在你的设备上，无需安装任何东西，也没有服务器，并且每一层都是开源的。
+
+![Linux 程序运行在 kwemu 上——这是一颗链接进 Linux 内核的 aarch64 CPU，二者一起构建成 unkernel.wasm，再通过 JavaScript SDK 与宿主通信](/architecture.svg)
+
+## 试一试
+
+<CardGrid class="sm:grid-cols-3">
+  <Card title="在浏览器里" icon="ph:browser-duotone" href="https://unkernel.dev/">
+    打开 **unkernel.dev**：下载约 10 MB 后，出现一个带 shell 的桌面。
+  </Card>
+  <Card title="在终端里" icon="ph:terminal-window-duotone">
+    运行 `npx unkernel`，启动 Alpine，网络经由宿主机的 socket。**Ctrl-]** 退出。
+  </Card>
+  <Card title="从 JavaScript 调用" icon="ph:code-duotone" href="/sdk/">
+    运行 `npm install unkernel`：面向 Node 与浏览器的零依赖 TypeScript SDK。
+  </Card>
+</CardGrid>
+
+<PackageManagers pkg="unkernel" type="dlx" />
+
+```js [boot.mjs]
+import { createKernel, fetchDistro } from "unkernel";
+
+const vm = await createKernel({ distro: await fetchDistro("alpine") }); // Alpine，无网络
+vm.onOutput((bytes) => process.stdout.write(bytes));
+vm.write("uname -a; poweroff\n");
+
+const { code, kind } = await vm.exited; // 0, "halt"
+```
+
+## 为什么选择 unkernel
+
+系统里那些让人觉得「慢」的部分，大多发生在内核：启动进程、系统调用、缺页、文件与网络 I/O。在 unkernel 里，这条路径以 wasm 的速度运行。
+
+- **启动**：内核启动后约 70 ms 就到达 `/init`；`node` 启动后 0.3 s，Alpine 的提示符就出现了。
+- **系统调用接近原生开销**：`getppid` 大约耗时 170 ns（原生 110 ns，qemu-system 下 1.7 µs）。
+- **fork 达到原生速度**：fork + exit + wait 约 60 µs，原生约 70 µs，qemu-system 下为 1.2 ms。
+- **面向用户代码的 JIT**：热点 aarch64 代码——包括 OpenSSL 使用的 AES、PMULL 和 SHA 指令——会在运行过程中被编译成 wasm。
+
+系统调用与 fork 的数据测于 2026-11-14，JIT 数据测于 2026-11-18。CPU 密集型程序仍明显落后于原生。
+
+## 一个真正的内核
+
+从 `/proc`、`epoll` 到 cgroups 和 overlayfs，程序依赖的一切都像在服务器上一样工作，因为它运行的是同一份代码。
+
+- **真实的 MMU**（带页表的 `arch/wasm`）：`fork`、`mmap`、写时复制、共享内存、线程和信号的行为与硬件上一致。这不是把程序限制在 `vfork` 的 NOMMU 移植。
+- **Linux 自己的文件系统**：ext4、overlayfs、tmpfs、loop 设备、FUSE 和 9p。根文件系统是一个 overlay：只读的发行版镜像在下，你的改动写入持久化的 ext4 磁盘。
+- **Linux 自己的 TCP/IP 协议栈**，带有 DHCP 和 DNS，通过宿主机的 socket 或 Wisp 代理接入互联网。
+- **cgroups、namespaces、userfaultfd、fanotify 和 TUN**：足以让 systemd 把 Ubuntu 26.10 启动到 `multi-user.target`。
+- **设备**：framebuffer、evdev 键盘/鼠标/触摸、经由 ALSA 的声音、AF_VSOCK、与宿主共享的内存，以及基于页面 WebGL2 和 WebGPU 的 guest GL 与 Vulkan。
+- **aarch64 用户态**：ARMv8.0-A，带 FP 和 AdvSIMD，以及 crypto、CRC32、LSE atomics 扩展，发行版二进制无需改动即可运行。
+
+## 工作原理
+
+内核被直接编译成 WebAssembly。用户程序运行在 **kwemu** 上——一颗用 Zig 编写、链接进内核的 aarch64 CPU。kwemu 遍历内核自己的页表，因此内存管理由真正的 Linux 代码完成。
+
+程序发起系统调用时，kwemu 返回内核，内核以原生 wasm 处理它。中间没有模拟的陷入，也没有模拟的内核态。任务切换使用 JSPI（`WebAssembly.Suspending`），于是内核获得可以被挂起和恢复的真实栈。
+
+## 与其他方案对比
+
+大多数「浏览器里的 Linux」项目，要么模拟整台 PC（忠实但慢），要么模拟 CPU 并重新实现系统调用（快，但只实现了运行时支持的那部分 Linux），要么把程序编译成 wasm（快，但原生程序必须重新构建，而且 `fork` 会失效）。unkernel 取各家之长。
+
+| 方案 | 内核 | 用户态 | MMU |
+| --- | --- | --- | --- |
+| **unkernel** | ✅ **Linux，原生 wasm** | ✅ **未修改的 aarch64，模拟执行** | ✅ **真实页表** |
+| 整机模拟器 | ⚠️ Linux，模拟执行 | ✅ 未修改，模拟执行 | ⚠️ 模拟 |
+| 系统调用模拟器 | ❌ 无：由运行时重新实现系统调用 | ✅ 未修改，模拟执行 | ⚠️ 运行时自己的 |
+| wasm 上的 POSIX 运行时 | ❌ 无：由运行时提供系统调用 | ❌ 为 wasm 重新构建，或用 JavaScript | ❌ 无 |
+| 没有 MMU 的 Linux | ✅ Linux，原生 wasm | ❌ 为 wasm 重新构建 | ❌ 无 |
+
+## 环境要求
+
+unkernel 需要 [JSPI](https://github.com/WebAssembly/js-promise-integration)：Node 24+、Chrome / Edge 137+、Firefox 153+ 或 Safari 27+（以及 iOS/iPadOS 27 上的任意浏览器）。
+
+## 致谢
+
+由 [Pooya Parsa](https://x.com/_pi0_)（[pi0](https://github.com/pi0)）用心制作，由 [▲ Vercel](https://vercel.com/open-source-program) 赞助。
+
+感谢：
+
+- [Kernarium](https://github.com/imxieyi/Kernarium)：提出了「原生内核 + 软件 MMU 背后的模拟用户态」这一思路。
+- [linux-wasm](https://github.com/joelseverin/linux-wasm)（Joel Severin）：本内核生长自它的 `arch/wasm` 移植、wasm-ld 链接脚本补丁和 Kbuild 工具链封装。
+- [iSH](https://github.com/ish-app/ish) 与 [v86](https://github.com/copy/v86)：展示了如何构建快速用户态模拟器和 wasm JIT。
+- [virglrenderer](https://gitlab.freedesktop.org/virgl/virglrenderer) 与 [Mesa](https://mesa3d.org/)：guest GL——guest 内是 Mesa 的 virgl 驱动，virglrenderer 用 [Emscripten](https://emscripten.org/) 编译为 wasm，在页面的 WebGL2 上渲染。
+- [Alpine Linux](https://alpinelinux.org/) 与 [Debian](https://www.debian.org/)：它启动的发行版，用 [erofs-utils](https://git.kernel.org/pub/scm/linux/kernel/git/xiang/erofs-utils.git)、[LZ4](https://github.com/lz4/lz4) 和 [Zstandard](https://github.com/facebook/zstd) 打包。
+- [wland](https://github.com/pithings/wland)：把 guest 的窗口带到页面上的 Wayland 合成器；以及 [wterm](https://wterm.dev/)，页面里的终端。
+- [Zig](https://ziglang.org/)、[LLVM](https://llvm.org/) 与 [Binaryen](https://github.com/WebAssembly/binaryen) 负责构建；[React](https://react.dev/)、[Tailwind CSS](https://tailwindcss.com/)、[Vite](https://vite.dev/)、[Nitro](https://nitro.build/) 和 [Geist](https://vercel.com/font) 字体构成了页面。
+- [Wisp](https://github.com/MercuryWorkshop/wisp-protocol)：浏览器中 guest 网络背后的协议。
+
+## 许可证
+
+参见 [LICENSE](https://github.com/pithings/unkernel/blob/main/LICENSE) 和 [LICENSE-MIT](https://github.com/pithings/unkernel/blob/main/LICENSE-MIT)。

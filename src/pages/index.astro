@@ -1,0 +1,1596 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
+
+const stats = [
+  { value: "70", unit: "ms", label: "内核到达 /init", note: "从 wasm 模块开始执行算起" },
+  { value: "0.3", unit: "s", label: "node 启动到 shell", note: "Alpine 提示符出现" },
+  { value: "170", unit: "ns", label: "getppid 系统调用", note: "原生 110 ns · qemu 1.7 µs" },
+  { value: "60", unit: "µs", label: "fork + exit + wait", note: "原生 70 µs · qemu 1.2 ms" },
+];
+
+const features = [
+  {
+    icon: "ph:cpu",
+    title: "真实的 MMU",
+    body: "带页表的 arch/wasm：fork、mmap、写时复制、共享内存、线程与信号，行为与硬件一致——不是把程序限制在 vfork 的 NOMMU 移植。",
+  },
+  {
+    icon: "ph:hard-drives",
+    title: "Linux 自己的文件系统",
+    body: "ext4、overlayfs、tmpfs、loop 设备、FUSE 与 9p。根文件系统是只读镜像之上的 overlay，改动写入持久化的 ext4 数据盘。",
+  },
+  {
+    icon: "ph:globe",
+    title: "Linux 自己的 TCP/IP",
+    body: "内核里完整的协议栈，带 DHCP 和 DNS；经由宿主机的 socket 或 Wisp 代理接入互联网。",
+  },
+  {
+    icon: "ph:stack",
+    title: "足以启动 systemd",
+    body: "cgroups、namespaces、userfaultfd、fanotify 和 TUN，足以让 systemd 把 Ubuntu 26.10 启动到 multi-user.target。",
+  },
+  {
+    icon: "ph:monitor",
+    title: "屏幕、声音与设备",
+    body: "framebuffer、evdev 键盘/鼠标/触摸、ALSA 声音、AF_VSOCK、与宿主共享的内存，以及 guest GL 与 Vulkan。",
+  },
+  {
+    icon: "ph:shield-check",
+    title: "原生 aarch64 用户态",
+    body: "ARMv8.0-A，带 FP、AdvSIMD、crypto、CRC32 与 LSE atomics，发行版二进制无需重新构建。",
+  },
+];
+
+const comparison = [
+  { name: "unkernel", kernel: ["ok", "Linux，原生 wasm"], user: ["ok", "未修改的 aarch64，模拟执行"], mmu: ["ok", "真实页表"], hi: true },
+  { name: "整机模拟器", kernel: ["mid", "Linux，模拟执行"], user: ["ok", "未修改，模拟执行"], mmu: ["mid", "模拟"] },
+  { name: "系统调用模拟器", kernel: ["no", "无：运行时重实现系统调用"], user: ["ok", "未修改，模拟执行"], mmu: ["mid", "运行时自己的"] },
+  { name: "wasm 上的 POSIX 运行时", kernel: ["no", "无：运行时提供系统调用"], user: ["no", "为 wasm 重建，或用 JavaScript"], mmu: ["no", "无"] },
+  { name: "没有 MMU 的 Linux", kernel: ["ok", "Linux，原生 wasm"], user: ["no", "为 wasm 重建"], mmu: ["no", "无"] },
+];
+
+const capabilities = [
+  { label: "终端与 pty", href: "/sdk/programs", desc: "exec、spawn、管道与伪终端" },
+  { label: "网络", href: "/sdk/network", desc: "宿主 socket 或 Wisp 代理" },
+  { label: "磁盘与持久化", href: "/sdk/disks", desc: "ext4、http(s) 镜像、数据盘" },
+  { label: "挂载宿主文件", href: "/sdk/mounts", desc: "对象树、MemoryFs、nodeFs" },
+  { label: "vsock 与共享内存", href: "/sdk/vsock", desc: "不经网络的字节流" },
+  { label: "显示、声音与 GL", href: "/sdk/display", desc: "framebuffer、evdev、ALSA" },
+  { label: "Worker 与 SMP", href: "/sdk/worker", desc: "把内核移出主线程" },
+  { label: "启动选项", href: "/sdk/options", desc: "检测支持、挑选内核" },
+];
+
+const mark = { ok: "✓", mid: "~", no: "×" } as const;
+---
+
+<BaseLayout
+  title="真正的 Linux 内核，跑在 WebAssembly 里"
+  description="unkernel 把 Linux 7.x 编译成单个 wasm 模块，以真实 MMU 运行未经修改的 aarch64 程序。约 10 MB，0.3 秒进入 shell。"
+>
+  <div class="lp">
+    <header class="lp-header">
+      <div class="mx-auto flex h-16 max-w-[1120px] items-center justify-between gap-4 px-5 sm:px-8">
+        <a href="/" class="flex shrink-0 items-center gap-2.5 no-underline" aria-label="unkernel 中文首页">
+          <img src="/unkernel-logo.svg" alt="" width="30" height="30" class="h-[30px] w-[30px]" />
+          <span class="lp-wordmark">unkernel</span>
+          <span class="lp-chip-zh">中文</span>
+        </a>
+
+        <nav class="hidden items-center gap-7 md:flex" aria-label="主导航">
+          <a class="lp-navlink" href="#why">为什么</a>
+          <a class="lp-navlink" href="#how">工作原理</a>
+          <a class="lp-navlink" href="#sdk">SDK</a>
+          <a class="lp-navlink" href="/introduction/">文档</a>
+        </nav>
+
+        <div class="flex items-center gap-2">
+          <a class="lp-navlink mr-1 hidden sm:inline" href="https://github.com/pithings/unkernel" target="_blank" rel="noopener">
+            GitHub
+          </a>
+          <ThemeToggle aria-label="切换深色模式" class="lp-toggle" />
+          <a class="lp-btn lp-btn-solid lp-btn-sm" href="/introduction/">
+            阅读文档
+            <Icon name="ph:arrow-right" class="h-3.5 w-3.5" />
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <section class="relative overflow-hidden">
+        <div class="lp-grid" aria-hidden="true"></div>
+        <div class="relative mx-auto grid max-w-[1120px] grid-cols-1 items-center gap-14 px-5 pb-20 pt-14 sm:px-8 lg:grid-cols-[1.02fr_0.98fr] lg:gap-14 lg:pb-24 lg:pt-20">
+          <div class="lp-hero-copy">
+            <p class="lp-eyebrow">
+              <span class="lp-dot-live" aria-hidden="true"></span>
+              Linux 7.x · aarch64 · WebAssembly
+            </p>
+            <h1 class="lp-h1">
+              真正的 Linux 内核，<br />
+              <span class="lp-h1-accent">跑在 WebAssembly 里。</span>
+            </h1>
+            <p class="lp-hero-sub">
+              不是整机模拟，也不是另写一套系统调用。unkernel 把 Linux 7.x 编译成单个 wasm 模块，以真实 MMU 运行未经修改的 aarch64 程序。
+            </p>
+            <div class="mt-8 flex flex-wrap items-center gap-3">
+              <a class="lp-btn lp-btn-solid" href="https://unkernel.dev/" target="_blank" rel="noopener">
+                在浏览器中体验
+                <Icon name="ph:arrow-up-right" class="h-4 w-4" />
+              </a>
+              <a class="lp-btn lp-btn-line" href="/introduction/">
+                阅读中文文档
+                <Icon name="ph:arrow-right" class="h-4 w-4" />
+              </a>
+            </div>
+            <p class="mt-6 font-mono text-[11px] tracking-[0.04em] lp-faint">
+              约 10 MB 下载 · 零依赖 TypeScript SDK · MIT
+            </p>
+          </div>
+
+          <div class="relative">
+            <figure class="lp-term" aria-label="在 Node 中启动 unkernel 的启动日志示例">
+              <figcaption class="lp-term-bar">
+                <span class="lp-term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <span class="lp-term-title">boot.mjs</span>
+                <span class="lp-term-meta">aarch64 · wasm</span>
+              </figcaption>
+              <div class="lp-term-body">
+                <p class="lp-line"><span class="lp-line-prompt">$</span> node boot.mjs</p>
+                <p class="lp-line"><span class="lp-line-time">[ 0.000000]</span> unkernel: Linux 7.x (wasm) #1 SMP aarch64</p>
+                <p class="lp-line"><span class="lp-line-time">[ 0.070412]</span> Freeing unused kernel memory</p>
+                <p class="lp-line"><span class="lp-line-time">[ 0.301840]</span> alpine: init done, ttyS0 ready</p>
+                <p class="lp-line"><span class="lp-line-ok">alpine:~#</span> uname -m</p>
+                <p class="lp-line">aarch64</p>
+                <p class="lp-line"><span class="lp-line-ok">alpine:~#</span> <span class="lp-caret" aria-hidden="true"></span></p>
+              </div>
+              <div class="lp-term-foot">
+                <span class="lp-term-foot-ok"><i aria-hidden="true"></i>0.3 s 到达 shell</span>
+                <span>Ctrl-] 退出</span>
+              </div>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section aria-label="性能数据" class="border-y" style="border-color: var(--lp-hair);">
+        <dl class="mx-auto grid max-w-[1120px] grid-cols-2 px-5 sm:px-8 lg:grid-cols-4">
+          {stats.map((s, i) => (
+            <div class:list={["lp-stat", i > 0 && "lp-stat-b"]}>
+              <dt class="lp-stat-value">{s.value}<span class="lp-stat-unit">{s.unit}</span></dt>
+              <dd>
+                <span class="lp-stat-label">{s.label}</span>
+                <span class="lp-stat-note">{s.note}</span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <section id="why" class="lp-section scroll-mt-20">
+        <div class="lp-wrap">
+          <div class="lp-section-head">
+            <p class="lp-eyebrow">为什么快</p>
+            <h2 class="lp-h2">同一份 Linux 代码，<br class="hidden sm:block" />不是对它的模仿。</h2>
+            <p class="lp-lead">
+              进程启动、系统调用、缺页、文件与网络 I/O——让系统显得慢的路径大多在内核里。unkernel 让这条路径以 wasm 的速度运行，因为内核确实是编译出来的。
+            </p>
+          </div>
+
+          <div class="lp-table-wrap">
+            <table class="lp-table">
+              <caption class="sr-only">unkernel 与其他「浏览器里的 Linux」方案的对比</caption>
+              <thead>
+                <tr>
+                  <th scope="col">方案</th>
+                  <th scope="col">内核</th>
+                  <th scope="col">用户态</th>
+                  <th scope="col">MMU</th>
+                </tr>
+              </thead>
+              <tbody>
+                {comparison.map((row) => (
+                  <tr data-hi={row.hi ? "" : undefined}>
+                    <th scope="row">
+                      {row.hi ? <span class="lp-table-name">{row.name}</span> : row.name}
+                    </th>
+                    <td><span class:list={["lp-mark", `lp-mark-${row.kernel[0]}`]} aria-hidden="true">{mark[row.kernel[0] as keyof typeof mark]}</span>{row.kernel[1]}</td>
+                    <td><span class:list={["lp-mark", `lp-mark-${row.user[0]}`]} aria-hidden="true">{mark[row.user[0] as keyof typeof mark]}</span>{row.user[1]}</td>
+                    <td><span class:list={["lp-mark", `lp-mark-${row.mmu[0]}`]} aria-hidden="true">{mark[row.mmu[0] as keyof typeof mark]}</span>{row.mmu[1]}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p class="lp-swipe" aria-hidden="true">左右滑动查看完整对比 →</p>
+          <p class="lp-legend">
+            <span><i class="lp-mark lp-mark-ok">✓</i>原生或未修改</span>
+            <span><i class="lp-mark lp-mark-mid">~</i>模拟 / 有损</span>
+            <span><i class="lp-mark lp-mark-no">×</i>不支持</span>
+          </p>
+        </div>
+      </section>
+
+      <section id="features" class="lp-section pt-0 scroll-mt-20">
+        <div class="lp-wrap">
+          <div class="lp-section-head">
+            <p class="lp-eyebrow">一个真正的内核</p>
+            <h2 class="lp-h2">程序依赖什么，<br class="hidden sm:block" />它就有什么。</h2>
+            <p class="lp-lead">
+              从 /proc、epoll 到 cgroups 和 overlayfs，行为与服务器上一致，因为运行的是同一份代码。
+            </p>
+          </div>
+          <ul class="lp-features">
+            {features.map((f, i) => (
+              <li class="lp-feature">
+                <span class="lp-feature-num">{String(i + 1).padStart(2, "0")}</span>
+                <Icon name={f.icon} class="lp-feature-icon" />
+                <h3>{f.title}</h3>
+                <p>{f.body}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      <section id="how" class="lp-section lp-section-tint scroll-mt-20">
+        <div class="lp-wrap grid gap-12 lg:grid-cols-[0.9fr_1.1fr] lg:items-center lg:gap-16">
+          <div>
+            <p class="lp-eyebrow">工作原理</p>
+            <h2 class="lp-h2">内核是编译的，<br class="hidden sm:block" /><span class="whitespace-nowrap">用户程序</span>才是模拟的。</h2>
+            <p class="lp-lead">
+              这条分界线决定了 unkernel 的性能与兼容性：系统调用不经过模拟层，程序也不必为 wasm 重新构建。
+            </p>
+            <ol class="lp-steps">
+              <li>
+                <span class="lp-step-num">01</span>
+                <div>
+                  <h3>内核直接编译为 WebAssembly</h3>
+                  <p>系统调用、调度器、内存管理、ext4、TCP/IP 都是编译后的代码，不是运行时对 Linux 的模拟。</p>
+                </div>
+              </li>
+              <li>
+                <span class="lp-step-num">02</span>
+                <div>
+                  <h3>kwemu 运行 aarch64 程序</h3>
+                  <p>一颗用 Zig 编写、链接进内核的 CPU。它遍历内核自己的页表，因此内存管理由真正的 Linux 代码完成。</p>
+                </div>
+              </li>
+              <li>
+                <span class="lp-step-num">03</span>
+                <div>
+                  <h3>系统调用直达内核</h3>
+                  <p>程序发起系统调用时，kwemu 返回内核，内核以原生 wasm 处理；没有模拟陷入，也没有模拟的内核态。JSPI 提供可挂起、可恢复的真实栈。</p>
+                </div>
+              </li>
+            </ol>
+          </div>
+
+          <div class="lp-arch" aria-label="unkernel 的组成结构示意">
+            <div class="lp-arch-head">
+              <span class="lp-arch-file">unkernel.wasm</span>
+              <span class="lp-arch-tag">单个模块</span>
+            </div>
+
+            <div class="lp-node">
+              <div class="lp-node-row">
+                <span class="lp-node-title">未修改的 aarch64 程序</span>
+                <span class="lp-node-chip">Alpine / Debian</span>
+              </div>
+              <p class="lp-node-note">发行版二进制、你自己的交叉编译产物——原样运行</p>
+            </div>
+
+            <div class="lp-link"><span>在 kwemu 上执行</span></div>
+
+            <div class="lp-node lp-node-mid">
+              <div class="lp-node-row">
+                <span class="lp-node-title">kwemu</span>
+                <span class="lp-node-chip">aarch64 CPU · Zig</span>
+              </div>
+              <p class="lp-node-note">逐条执行指令，遍历内核页表，用户态与内核态之间不设模拟层</p>
+            </div>
+
+            <div class="lp-link"><span>系统调用返回内核</span></div>
+
+            <div class="lp-node lp-node-kernel">
+              <div class="lp-node-row">
+                <span class="lp-node-title">Linux 7.x 内核</span>
+                <span class="lp-node-chip lp-node-chip-light">原生 wasm</span>
+              </div>
+              <p class="lp-node-note">MMU · 调度 · 信号 · ext4 / overlayfs · TCP/IP · cgroups</p>
+            </div>
+
+            <div class="lp-arch-foot">
+              <span class="lp-arch-pulse" aria-hidden="true"></span>
+              三者链接为一个 wasm 模块；内存管理是真实的，内核态不需要模拟。
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="sdk" class="lp-dark scroll-mt-20">
+        <div class="lp-wrap grid gap-12 py-20 lg:grid-cols-[0.95fr_1.05fr] lg:items-center lg:gap-16 lg:py-24">
+          <div>
+            <p class="lp-eyebrow lp-eyebrow-dark">SDK</p>
+            <h2 class="lp-h2 lp-h2-dark">把 Linux<br class="hidden sm:block" />嵌进你的应用。</h2>
+            <p class="lp-lead lp-lead-dark">
+              同一个内核文件，Node 与浏览器通用。零依赖、MIT 许可，没有闭源引擎，也没有 license key——可以放进你的产品，托管在你喜欢的地方。
+            </p>
+            <ul class="lp-caps">
+              {capabilities.map((c) => (
+                <li>
+                  <a href={c.href}>
+                    <span class="lp-cap-label">{c.label}</span>
+                    <span class="lp-cap-desc">{c.desc}</span>
+                    <Icon name="ph:arrow-up-right" class="lp-cap-icon" />
+                  </a>
+                </li>
+              ))}
+            </ul>
+            <a class="lp-link-more" href="/sdk/">
+              查看 SDK 文档
+              <Icon name="ph:arrow-right" class="h-4 w-4" />
+            </a>
+          </div>
+
+          <div class="lp-code-card">
+            <div class="lp-code-bar">
+              <span class="lp-term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="lp-code-file">boot.mjs</span>
+              <span class="lp-code-run">Node 24+</span>
+            </div>
+            <pre class="lp-code"><code><span class="c-key">import</span> &#123; createKernel, fetchDistro &#125; <span class="c-key">from</span> <span class="c-str">"unkernel"</span>;
+
+<span class="c-key">const</span> vm = <span class="c-key">await</span> <span class="c-fn">createKernel</span>(&#123;
+  distro: <span class="c-key">await</span> <span class="c-fn">fetchDistro</span>(<span class="c-str">"alpine"</span>),
+&#125;);
+
+vm.<span class="c-fn">onOutput</span>((b) =&gt; process.stdout.<span class="c-fn">write</span>(b));
+vm.<span class="c-fn">write</span>(<span class="c-str">"uname -a; poweroff\n"</span>);
+
+<span class="c-key">const</span> &#123; code &#125; = <span class="c-key">await</span> vm.exited; <span class="c-com">// 0</span></code></pre>
+            <div class="lp-code-foot">
+              <span class="lp-code-ok"><i aria-hidden="true"></i>内核随包发布，下载时流式编译</span>
+              <a href="/sdk/">/sdk</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="start" class="lp-section scroll-mt-20">
+        <div class="lp-wrap grid gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:items-center">
+          <div>
+            <p class="lp-eyebrow">从终端开始</p>
+            <h2 class="lp-h2">一条命令，<br class="hidden sm:block" />从终端到 Linux。</h2>
+            <p class="lp-lead">
+              npx 会启动 Alpine，网络经由宿主机的 socket。首次运行会下载发行版镜像，之后走本地缓存。
+            </p>
+            <div class="mt-7 flex flex-wrap gap-x-8 gap-y-3 font-mono text-[11px] lp-faint">
+              <span>Node 24+</span>
+              <span>Ctrl-] 退出</span>
+              <span>缓存于 ~/.cache/unkernel</span>
+            </div>
+          </div>
+
+          <div class="lp-cli">
+            <div class="lp-cli-head">
+              <span class="lp-term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="lp-cli-title">终端</span>
+            </div>
+            <div class="lp-cli-body">
+              <code><span class="lp-cli-prompt">$</span> npx unkernel</code>
+              <button type="button" class="lp-copy" data-copy-command aria-label="复制命令 npx unkernel">
+                <Icon name="ph:copy" class="h-4 w-4" data-copy-icon />
+                <span data-copy-label>复制</span>
+              </button>
+            </div>
+            <div class="lp-cli-foot">
+              <span class="lp-cli-out">alpine:~#</span> apk add git &amp;&amp; git --version
+              <span class="lp-caret" aria-hidden="true"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="lp-section pt-0">
+        <div class="lp-wrap">
+          <div class="lp-req">
+            <div>
+              <h2 class="lp-h3">运行环境</h2>
+              <p class="lp-req-text">
+                unkernel 需要 JSPI。浏览器与 Node 都运行同一份内核文件；iOS/iPadOS 27 上的任意浏览器同样可用。
+              </p>
+            </div>
+            <ul class="lp-chips">
+              <li>Node 24+</li>
+              <li>Chrome / Edge 137+</li>
+              <li>Firefox 153+</li>
+              <li>Safari 27+</li>
+              <li>iOS / iPadOS 27</li>
+            </ul>
+          </div>
+          <p class="mt-6 max-w-[46rem] text-[12.5px] leading-[1.8] lp-faint">
+            这是真实内核与模拟用户态之间的取舍：系统调用和 fork 接近原生，CPU 密集型程序仍明显落后于原生。性能数据测于 <span class="whitespace-nowrap">2026 年 11 月</span>。
+          </p>
+        </div>
+      </section>
+
+      <section class="lp-cta">
+        <div class="lp-wrap">
+          <div class="lp-cta-inner">
+            <div class="lp-cta-grid" aria-hidden="true"></div>
+            <div class="relative">
+              <p class="lp-eyebrow lp-eyebrow-dark">开始</p>
+              <h2 class="lp-h2 lp-h2-dark">把一台 Linux<br class="hidden sm:block" />放进页面里。</h2>
+              <p class="lp-lead lp-lead-dark">在浏览器里打开 unkernel.dev，或者现在就把 SDK 加进项目。</p>
+              <div class="mt-8 flex flex-wrap gap-3">
+                <a class="lp-btn lp-btn-cream w-full justify-center sm:w-auto" href="https://unkernel.dev/" target="_blank" rel="noopener">
+                  打开 unkernel.dev
+                  <Icon name="ph:arrow-up-right" class="h-4 w-4" />
+                </a>
+                <a class="lp-btn lp-btn-ghost w-full justify-center sm:w-auto" href="/introduction/">阅读中文文档</a>
+              </div>
+              <p class="mt-7 font-mono text-[11px] tracking-[0.05em] lp-cta-meta">
+                MIT · GPL-2.0 · 无账号 · 无服务端
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="lp-footer">
+      <div class="lp-wrap">
+        <div class="grid gap-10 py-14 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr]">
+          <div>
+            <a href="/" class="flex items-center gap-2.5 no-underline" aria-label="unkernel 中文首页">
+              <img src="/unkernel-logo.svg" alt="" width="26" height="26" class="h-[26px] w-[26px]" />
+              <span class="lp-wordmark">unkernel</span>
+              <span class="lp-chip-zh">中文</span>
+            </a>
+            <p class="mt-4 max-w-[24rem] text-[13px] leading-[1.85] lp-muted">
+              把 Linux 内核编译成 WebAssembly，在 Node 与浏览器里运行未经修改的 aarch64 程序。
+            </p>
+          </div>
+          <nav aria-label="项目链接">
+            <p class="lp-foot-title">项目</p>
+            <ul class="lp-foot-links">
+              <li><a href="https://unkernel.dev/" target="_blank" rel="noopener">unkernel.dev</a></li>
+              <li><a href="https://docs.unkernel.dev/" target="_blank" rel="noopener">官方文档</a></li>
+              <li><a href="https://github.com/pithings/unkernel" target="_blank" rel="noopener">GitHub</a></li>
+              <li><a href="https://www.npmjs.com/package/unkernel" target="_blank" rel="noopener">npm</a></li>
+            </ul>
+          </nav>
+          <nav aria-label="本站链接">
+            <p class="lp-foot-title">本站</p>
+            <ul class="lp-foot-links">
+              <li><a href="/introduction/">简介</a></li>
+              <li><a href="/sdk/">SDK 快速开始</a></li>
+              <li><a href="/sdk/programs/">运行程序</a></li>
+              <li><a href="/sdk/options/">启动选项</a></li>
+            </ul>
+          </nav>
+        </div>
+        <div class="flex flex-col gap-3 border-t py-6 text-[11.5px] lp-faint sm:flex-row sm:items-center" style="border-color: var(--lp-hair); text-wrap: pretty;">
+          <p>© unkernel 贡献者。Linux 内核以 GPL-2.0 发布，SDK 以 MIT 发布。</p>
+          <p class="sm:ml-auto">本站内容译自官方文档与 README；如有出入，以官方文档为准。</p>
+        </div>
+      </div>
+    </footer>
+  </div>
+</BaseLayout>
+
+<style>
+  .lp {
+    --lp-paper: #faf8f3;
+    --lp-surface: #fffefb;
+    --lp-tint: #f3f0e9;
+    --lp-ink: #171325;
+    --lp-body: #494459;
+    --lp-muted: #6b6579;
+    --lp-faint: #8d8798;
+    --lp-hair: #e6e1d6;
+    --lp-hair-strong: #d3ccbd;
+    --lp-iris: #5f4aaf;
+    --lp-iris-bright: #7a68c8;
+    --lp-iris-wash: #efeafb;
+    --lp-iris-deep: #241640;
+    --lp-mint: #237a4a;
+    --lp-amber: #8a6200;
+    --lp-cream: #f4eccc;
+    --lp-term-bg: #0e0f2e;
+    --lp-term-ink: #c9c6e6;
+    --lp-term-dim: #6f6c92;
+    --lp-term-ok: #9ff09f;
+    min-height: 100vh;
+    background: var(--lp-paper);
+    color: var(--lp-ink);
+    font-family: var(--nb-font-sans);
+    /* A hairline under the sticky header, drawn by the header itself. */
+  }
+
+  :global([data-mode="dark"]) .lp {
+    --lp-paper: #0b0a12;
+    --lp-surface: #12111b;
+    --lp-tint: #0f0e17;
+    --lp-ink: #f2f0f7;
+    --lp-body: #b6b1c6;
+    --lp-muted: #9d97b0;
+    --lp-faint: #7f7994;
+    --lp-hair: #262232;
+    --lp-hair-strong: #37323f;
+    --lp-iris: #a898d8;
+    --lp-iris-bright: #a898d8;
+    --lp-iris-wash: #1b1730;
+    --lp-iris-deep: #171129;
+    --lp-mint: #7ee29a;
+    --lp-amber: #ffd45a;
+    --lp-cream: #ffe27a;
+    --lp-term-bg: #0c0c22;
+    --lp-term-ink: #d3d0ea;
+    --lp-term-dim: #77749a;
+    --lp-term-ok: #9ff09f;
+  }
+
+  .lp-header {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    border-bottom: 1px solid var(--lp-hair);
+    background: color-mix(in srgb, var(--lp-paper) 88%, transparent);
+    backdrop-filter: blur(12px);
+  }
+  .lp-wordmark {
+    font-family: var(--nb-font-mono);
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--lp-ink);
+  }
+  .lp-chip-zh {
+    border: 1px solid var(--lp-hair-strong);
+    border-radius: 999px;
+    padding: 1px 7px;
+    font-family: var(--nb-font-mono);
+    font-size: 10px;
+    line-height: 1.5;
+    letter-spacing: 0.06em;
+    color: var(--lp-muted);
+  }
+  .lp-navlink {
+    font-size: 13px;
+    color: var(--lp-muted);
+    text-decoration: none;
+    transition: color 0.15s ease;
+  }
+  .lp-navlink:hover {
+    color: var(--lp-ink);
+  }
+  .lp-toggle {
+    color: var(--lp-muted) !important;
+  }
+
+  .lp-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    height: 44px;
+    padding: 0 20px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+  }
+  .lp-btn-sm {
+    height: 34px;
+    padding: 0 13px;
+    font-size: 12.5px;
+    gap: 0.375rem;
+  }
+  .lp-btn-solid {
+    background: var(--lp-ink);
+    color: var(--lp-paper);
+  }
+  .lp-btn-solid:hover {
+    background: var(--lp-iris);
+    color: #fff;
+    transform: translateY(-1px);
+  }
+  .lp-btn-line {
+    border-color: var(--lp-hair-strong);
+    color: var(--lp-ink);
+  }
+  .lp-btn-line:hover {
+    border-color: var(--lp-ink);
+    background: var(--lp-surface);
+  }
+  .lp-btn-cream {
+    background: var(--lp-cream);
+    color: #241640;
+  }
+  .lp-btn-cream:hover {
+    background: #fff6cf;
+    transform: translateY(-1px);
+  }
+  .lp-btn-ghost {
+    border-color: #6d5c9c;
+    color: #efeafb;
+  }
+  .lp-btn-ghost:hover {
+    border-color: #8f7fc4;
+    background: #ffffff0d;
+  }
+
+  .lp-grid {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(to right, var(--lp-hair) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--lp-hair) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(ellipse 75% 65% at 72% 18%, #000 10%, transparent 78%);
+    opacity: 0.6;
+    pointer-events: none;
+  }
+
+  .lp-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--nb-font-mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--lp-iris);
+  }
+  .lp-eyebrow-dark {
+    color: #b9a8e8;
+  }
+  .lp-dot-live {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--lp-mint);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--lp-mint) 18%, transparent);
+  }
+
+  .lp-h1 {
+    margin-top: 1.25rem;
+    font-size: clamp(1.9rem, 3.7vw, 2.8rem);
+    font-weight: 700;
+    line-height: 1.14;
+    letter-spacing: -0.025em;
+    color: var(--lp-ink);
+    text-wrap: balance;
+  }
+  .lp-h1-accent {
+    color: var(--lp-iris);
+  }
+  .lp-hero-sub {
+    margin-top: 1.5rem;
+    max-width: 33rem;
+    font-size: 15.5px;
+    line-height: 1.95;
+    color: var(--lp-body);
+    text-wrap: pretty;
+  }
+  .lp-hero-copy {
+    position: relative;
+  }
+
+  .lp-faint {
+    color: var(--lp-faint);
+  }
+  .lp-muted {
+    color: var(--lp-muted);
+  }
+
+  .lp-term {
+    position: relative;
+    margin: 0;
+    overflow: hidden;
+    border: 1px solid #2b2a55;
+    border-radius: 12px;
+    background: var(--lp-term-bg);
+    box-shadow:
+      0 30px 70px -30px rgba(20, 12, 50, 0.55),
+      0 0 0 1px rgba(122, 104, 200, 0.08);
+  }
+  .lp-term::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(to right, rgba(122, 104, 200, 0.07) 1px, transparent 1px);
+    background-size: 28px 28px;
+    mask-image: linear-gradient(to bottom, #000, transparent 55%);
+    pointer-events: none;
+  }
+  .lp-term-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 14px;
+    border-bottom: 1px solid #23234a;
+    background: #ffffff05;
+  }
+  .lp-term-dots {
+    display: inline-flex;
+    gap: 5px;
+  }
+  .lp-term-dots i {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: #34335f;
+  }
+  .lp-term-dots i:first-child {
+    background: #7a68c8;
+  }
+  .lp-term-dots i:nth-child(2) {
+    background: #4d4a7d;
+  }
+  .lp-term-title {
+    font-family: var(--nb-font-mono);
+    font-size: 11px;
+    color: #a6a2c8;
+  }
+  .lp-term-meta {
+    margin-left: auto;
+    font-family: var(--nb-font-mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    color: #6f6c92;
+  }
+  .lp-term-body {
+    position: relative;
+    z-index: 1;
+    padding: 18px 18px 20px;
+    font-family: var(--nb-font-mono);
+    font-size: 11.5px;
+    line-height: 2.05;
+    color: var(--lp-term-ink);
+    overflow-x: auto;
+  }
+  .lp-line {
+    margin: 0;
+    white-space: pre;
+  }
+  .lp-line-prompt {
+    color: var(--lp-term-ok);
+  }
+  .lp-line-time {
+    color: #8b87b5;
+  }
+  .lp-line-ok {
+    color: var(--lp-term-ok);
+  }
+  .lp-caret {
+    display: inline-block;
+    width: 7px;
+    height: 14px;
+    margin-left: 2px;
+    vertical-align: -2px;
+    background: var(--lp-term-ok);
+    animation: lp-blink 1.1s steps(1) infinite;
+  }
+  .lp-term-foot {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    border-top: 1px solid #23234a;
+    background: #ffffff04;
+    font-family: var(--nb-font-mono);
+    font-size: 10px;
+    letter-spacing: 0.03em;
+    color: #77749a;
+  }
+  .lp-term-foot-ok {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #9ff09f;
+  }
+  .lp-term-foot-ok i {
+    width: 5px;
+    height: 5px;
+    border-radius: 999px;
+    background: currentColor;
+  }
+  .lp-term-foot > span:last-child {
+    margin-left: auto;
+  }
+  .lp-stat {
+    padding: 30px 22px 28px 0;
+  }
+  .lp-stat + .lp-stat {
+    padding-left: 22px;
+    border-left: 1px solid var(--lp-hair);
+  }
+  .lp-stat-value {
+    font-family: var(--nb-font-mono);
+    font-size: clamp(1.75rem, 3vw, 2.15rem);
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    color: var(--lp-ink);
+  }
+  .lp-stat-unit {
+    margin-left: 2px;
+    font-size: 0.58em;
+    color: var(--lp-iris);
+  }
+  .lp-stat-label {
+    display: block;
+    margin-top: 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--lp-ink);
+  }
+  .lp-stat-note {
+    display: block;
+    margin-top: 3px;
+    font-family: var(--nb-font-mono);
+    font-size: 10px;
+    line-height: 1.6;
+    text-wrap: balance;
+    color: var(--lp-faint);
+  }
+
+  .lp-wrap {
+    width: 100%;
+    max-width: 1120px;
+    margin-inline: auto;
+    padding-inline: 1.25rem;
+  }
+  @media (min-width: 640px) {
+    .lp-wrap {
+      padding-inline: 2rem;
+    }
+  }
+  .lp-section {
+    padding-block: 88px;
+  }
+  .lp-section.pt-0 {
+    padding-top: 0;
+  }
+  .lp-section-tint {
+    background: var(--lp-tint);
+    border-block: 1px solid var(--lp-hair);
+  }
+  .lp-section-head {
+    max-width: 44rem;
+    margin-bottom: 44px;
+  }
+  .lp-h2 {
+    margin-top: 0.9rem;
+    font-size: clamp(1.8rem, 3.4vw, 2.65rem);
+    font-weight: 700;
+    line-height: 1.22;
+    letter-spacing: -0.022em;
+    color: var(--lp-ink);
+    text-wrap: balance;
+  }
+  .lp-h3 {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--lp-ink);
+  }
+  .lp-lead {
+    margin-top: 1.15rem;
+    max-width: 40rem;
+    font-size: 14.5px;
+    line-height: 1.95;
+    color: var(--lp-body);
+    text-wrap: pretty;
+  }
+  .lp-h2-dark {
+    color: #f5f2ff;
+  }
+  .lp-lead-dark {
+    color: #b3aecd;
+  }
+
+  .lp-table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--lp-hair);
+    border-radius: 12px;
+    background: var(--lp-surface);
+  }
+  .lp-table {
+    width: 100%;
+    min-width: 720px;
+    border-collapse: collapse;
+    font-size: 13px;
+    line-height: 1.65;
+  }
+  .lp-table th,
+  .lp-table td {
+    padding: 15px 16px;
+    text-align: left;
+    vertical-align: top;
+  }
+  .lp-table thead th {
+    font-family: var(--nb-font-mono);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--lp-faint);
+    border-bottom: 1px solid var(--lp-hair);
+  }
+  .lp-table thead th:first-child {
+    width: 22%;
+  }
+  .lp-table tbody th {
+    font-weight: 500;
+    color: var(--lp-ink);
+    border-top: 1px solid var(--lp-hair);
+  }
+  .lp-table tbody td {
+    border-top: 1px solid var(--lp-hair);
+    color: var(--lp-body);
+  }
+  .lp-table tbody tr[data-hi] th,
+  .lp-table tbody tr[data-hi] td {
+    background: var(--lp-iris-wash);
+  }
+  .lp-table tbody tr[data-hi] th {
+    border-top-color: color-mix(in srgb, var(--lp-iris) 35%, var(--lp-hair));
+    font-weight: 600;
+  }
+  .lp-table-name {
+    font-family: var(--nb-font-mono);
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--lp-iris);
+  }
+  .lp-mark {
+    display: inline-block;
+    width: 1.25em;
+    margin-right: 0.4em;
+    font-family: var(--nb-font-mono);
+    font-weight: 600;
+    text-align: center;
+  }
+  .lp-mark-ok { color: var(--lp-mint); }
+  .lp-mark-mid { color: var(--lp-amber); }
+  .lp-mark-no { color: var(--lp-faint); }
+  .lp-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.25rem;
+    margin-top: 0.9rem;
+    font-family: var(--nb-font-mono);
+    font-size: 10.5px;
+    letter-spacing: 0.02em;
+    color: var(--lp-faint);
+  }
+  .lp-legend i {
+    font-style: normal;
+    margin-right: 0.35em;
+  }
+
+  .lp-features {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1px;
+    margin: 0;
+    padding: 1px;
+    list-style: none;
+    overflow: hidden;
+    border-radius: 12px;
+    background: var(--lp-hair);
+  }
+  @media (min-width: 640px) {
+    .lp-features { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (min-width: 1024px) {
+    .lp-features { grid-template-columns: repeat(3, 1fr); }
+  }
+  .lp-feature {
+    position: relative;
+    padding: 26px 24px 28px;
+    background: var(--lp-surface);
+    transition: background 0.18s ease;
+  }
+  .lp-feature:hover {
+    background: var(--lp-iris-wash);
+  }
+  .lp-feature-num {
+    position: absolute;
+    top: 24px;
+    right: 24px;
+    font-family: var(--nb-font-mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    color: var(--lp-faint);
+  }
+  .lp-feature-icon {
+    width: 20px;
+    height: 20px;
+    color: var(--lp-iris);
+  }
+  .lp-feature h3 {
+    margin-top: 16px;
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--lp-ink);
+  }
+  .lp-feature p {
+    margin-top: 8px;
+    font-size: 13px;
+    line-height: 1.85;
+    color: var(--lp-body);
+  }
+
+  .lp-steps {
+    margin: 32px 0 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--lp-hair);
+  }
+  .lp-steps li {
+    display: grid;
+    grid-template-columns: 2.25rem 1fr;
+    gap: 0.9rem;
+    padding: 18px 0;
+    border-bottom: 1px solid var(--lp-hair);
+  }
+  .lp-step-num {
+    font-family: var(--nb-font-mono);
+    font-size: 10.5px;
+    line-height: 1.9;
+    color: var(--lp-iris);
+  }
+  .lp-steps h3 {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--lp-ink);
+  }
+  .lp-steps p {
+    margin-top: 4px;
+    font-size: 12.5px;
+    line-height: 1.8;
+    color: var(--lp-body);
+  }
+
+  .lp-arch {
+    border: 1px solid var(--lp-hair);
+    border-radius: 14px;
+    padding: 20px;
+    background: var(--lp-surface);
+  }
+  .lp-arch-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 14px;
+    margin-bottom: 16px;
+    border-bottom: 1px dashed var(--lp-hair-strong);
+  }
+  .lp-arch-file {
+    font-family: var(--nb-font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--lp-iris);
+  }
+  .lp-arch-tag {
+    margin-left: auto;
+    font-family: var(--nb-font-mono);
+    font-size: 9.5px;
+    letter-spacing: 0.1em;
+    color: var(--lp-faint);
+  }
+  .lp-node {
+    padding: 14px 16px;
+    border: 1px solid var(--lp-hair-strong);
+    border-radius: 10px;
+    background: var(--lp-paper);
+  }
+  .lp-node-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .lp-node-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--lp-ink);
+  }
+  .lp-node-chip {
+    padding: 2px 7px;
+    border: 1px solid var(--lp-hair-strong);
+    border-radius: 999px;
+    font-family: var(--nb-font-mono);
+    font-size: 9px;
+    letter-spacing: 0.04em;
+    color: var(--lp-muted);
+  }
+  .lp-node-note {
+    margin-top: 4px;
+    font-size: 11.5px;
+    line-height: 1.6;
+    color: var(--lp-muted);
+  }
+  .lp-node-mid {
+    border-color: color-mix(in srgb, var(--lp-iris) 40%, var(--lp-hair));
+    background: var(--lp-iris-wash);
+  }
+  .lp-node-kernel {
+    border-color: transparent;
+    background: var(--lp-iris-deep);
+  }
+  .lp-node-kernel .lp-node-title {
+    color: #f4eccc;
+  }
+  .lp-node-kernel .lp-node-note {
+    color: #b8b0d8;
+  }
+  .lp-node-chip-light {
+    border-color: #4a3a78;
+    color: #b9a8e8;
+  }
+  .lp-link {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 34px;
+    font-family: var(--nb-font-mono);
+    font-size: 9.5px;
+    letter-spacing: 0.08em;
+    color: var(--lp-faint);
+  }
+  .lp-link::before {
+    content: "";
+    width: 1px;
+    height: 100%;
+    background: linear-gradient(to bottom, transparent, var(--lp-hair-strong), transparent);
+  }
+  .lp-link span {
+    padding: 2px 8px;
+    border: 1px solid var(--lp-hair);
+    border-radius: 999px;
+    background: var(--lp-surface);
+  }
+  .lp-arch-foot {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px dashed var(--lp-hair-strong);
+    font-size: 11px;
+    line-height: 1.7;
+    color: var(--lp-muted);
+  }
+  .lp-arch-pulse {
+    flex: none;
+    width: 5px;
+    height: 5px;
+    margin-top: 6px;
+    border-radius: 999px;
+    background: var(--lp-mint);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--lp-mint) 15%, transparent);
+  }
+
+  .lp-dark {
+    background: var(--lp-term-bg);
+    color: #f2f0f7;
+  }
+  .lp-caps {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0;
+    margin: 30px 0 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid #26264d;
+  }
+  @media (min-width: 640px) {
+    .lp-caps { grid-template-columns: repeat(2, 1fr); column-gap: 22px; }
+  }
+  .lp-caps li {
+    border-bottom: 1px solid #26264d;
+  }
+  .lp-caps a {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    padding: 10px 0;
+    text-decoration: none;
+  }
+  .lp-cap-label {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: #e9e5f8;
+    transition: color 0.15s ease;
+  }
+  .lp-cap-desc {
+    grid-column: 1;
+    margin-top: 1px;
+    font-size: 10.5px;
+    color: #8d88a8;
+  }
+  .lp-cap-icon {
+    grid-row: span 2;
+    width: 13px;
+    height: 13px;
+    color: #6f6a90;
+    transition: color 0.15s ease, transform 0.15s ease;
+  }
+  .lp-caps a:hover .lp-cap-label {
+    color: #cbb9ff;
+  }
+  .lp-caps a:hover .lp-cap-icon {
+    color: #cbb9ff;
+    transform: translate(1px, -1px);
+  }
+  .lp-link-more {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: 26px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #cbb9ff;
+    text-decoration: none;
+  }
+  .lp-link-more:hover {
+    color: #f4eccc;
+  }
+
+  .lp-code-card {
+    overflow: hidden;
+    border: 1px solid #2e2c58;
+    border-radius: 12px;
+    background: #111228;
+    box-shadow: 0 30px 70px -30px rgba(0, 0, 0, 0.7);
+  }
+  .lp-code-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 14px;
+    border-bottom: 1px solid #26264d;
+    background: #ffffff05;
+  }
+  .lp-code-file {
+    font-family: var(--nb-font-mono);
+    font-size: 11px;
+    color: #a6a2c8;
+  }
+  .lp-code-run {
+    margin-left: auto;
+    font-family: var(--nb-font-mono);
+    font-size: 9.5px;
+    letter-spacing: 0.08em;
+    color: #6f6c92;
+  }
+  .lp-code {
+    margin: 0;
+    padding: 20px 18px;
+    overflow-x: auto;
+    font-family: var(--nb-font-mono);
+    font-size: 12px;
+    line-height: 1.95;
+    color: #d7d4ea;
+  }
+  .lp-code code {
+    font-family: inherit;
+  }
+  .lp-code .c-key { color: #c4a7ff; }
+  .lp-code .c-str { color: #9ff09f; }
+  .lp-code .c-fn { color: #ffe27a; }
+  .lp-code .c-com { color: #6f6c92; }
+  .lp-code-foot {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    border-top: 1px solid #26264d;
+    font-family: var(--nb-font-mono);
+    font-size: 10px;
+    color: #77749a;
+  }
+  .lp-code-ok {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: #9ff09f;
+  }
+  .lp-code-ok i {
+    width: 5px;
+    height: 5px;
+    border-radius: 999px;
+    background: currentColor;
+  }
+  .lp-code-foot a {
+    margin-left: auto;
+    color: #a6a2c8;
+    text-decoration: none;
+  }
+  .lp-code-foot a:hover {
+    color: #f4eccc;
+  }
+
+  .lp-cli {
+    overflow: hidden;
+    border: 1px solid var(--lp-hair-strong);
+    border-radius: 12px;
+    background: var(--lp-term-bg);
+    box-shadow: 0 24px 50px -34px rgba(30, 20, 60, 0.6);
+  }
+  .lp-cli-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 14px;
+    border-bottom: 1px solid #26264d;
+    background: #ffffff05;
+  }
+  .lp-cli-title {
+    font-family: var(--nb-font-mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    color: #6f6c92;
+  }
+  .lp-cli-body {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 20px 18px;
+    font-family: var(--nb-font-mono);
+    font-size: 14px;
+    color: #e9e5f8;
+  }
+  .lp-cli-body code {
+    font-family: inherit;
+  }
+  .lp-cli-prompt {
+    margin-right: 6px;
+    color: #9ff09f;
+  }
+  .lp-copy {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    padding: 5px 10px;
+    border: 1px solid #33315c;
+    border-radius: 6px;
+    background: transparent;
+    font-family: var(--nb-font-mono);
+    font-size: 10px;
+    color: #a6a2c8;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease;
+  }
+  .lp-copy:hover {
+    border-color: #6a55b8;
+    color: #f4eccc;
+  }
+  .lp-copy[data-copied="true"] {
+    border-color: #4f9f6a;
+    color: #9ff09f;
+  }
+  .lp-cli-foot {
+    padding: 12px 18px 16px;
+    border-top: 1px solid #23234a;
+    font-family: var(--nb-font-mono);
+    font-size: 11px;
+    color: #8d88a8;
+  }
+  .lp-cli-out {
+    color: #9ff09f;
+  }
+
+  .lp-req {
+    display: grid;
+    gap: 20px;
+    padding: 28px 0;
+    border-block: 1px solid var(--lp-hair);
+  }
+  @media (min-width: 900px) {
+    .lp-req {
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+  }
+  /* The chips are content-sized, so the text column takes what's left and
+     the row never leaves a single pill stranded on its own line. */
+  @media (min-width: 1024px) {
+    .lp-req {
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 36px;
+    }
+  }
+  .lp-req-text {
+    margin-top: 8px;
+    max-width: 34rem;
+    font-size: 12.5px;
+    line-height: 1.85;
+    color: var(--lp-body);
+  }
+  .lp-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .lp-chips li {
+    padding: 5px 10px;
+    border: 1px solid var(--lp-hair-strong);
+    border-radius: 999px;
+    font-family: var(--nb-font-mono);
+    font-size: 10.5px;
+    color: var(--lp-muted);
+    background: var(--lp-surface);
+  }
+
+  .lp-cta {
+    padding: 0 0 88px;
+  }
+  .lp-cta-inner {
+    position: relative;
+    overflow: hidden;
+    border-radius: 16px;
+    padding: 56px 32px;
+    background: var(--lp-iris-deep);
+    color: #f4eccc;
+  }
+  @media (min-width: 640px) {
+    .lp-cta-inner { padding: 72px 56px; }
+  }
+  .lp-cta-grid {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(to right, #7a68c81f 1px, transparent 1px),
+      linear-gradient(to bottom, #7a68c81f 1px, transparent 1px);
+    background-size: 32px 32px;
+    mask-image: linear-gradient(to bottom right, #000, transparent 70%);
+    pointer-events: none;
+  }
+  .lp-cta-meta {
+    color: #8f7fc4;
+  }
+
+  .lp-footer {
+    border-top: 1px solid var(--lp-hair);
+    background: var(--lp-paper);
+  }
+  .lp-foot-title {
+    font-family: var(--nb-font-mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--lp-faint);
+  }
+  .lp-foot-links {
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 8px;
+  }
+  .lp-foot-links a {
+    font-size: 12.5px;
+    color: var(--lp-muted);
+    text-decoration: none;
+    transition: color 0.15s ease;
+  }
+  .lp-foot-links a:hover {
+    color: var(--lp-ink);
+  }
+
+  @keyframes lp-blink {
+    0%, 55% { opacity: 1; }
+    56%, 100% { opacity: 0; }
+  }
+
+
+  @media (max-width: 639px) {
+    .lp-term-body {
+      font-size: 10px;
+      line-height: 2.1;
+      padding: 16px 14px 18px;
+    }
+    .lp-code {
+      font-size: 10px;
+      line-height: 2.05;
+      padding: 16px 14px;
+    }
+    .lp-btn {
+      height: 42px;
+      padding: 0 16px;
+      font-size: 13px;
+    }
+    .lp-h1 {
+      font-size: 1.85rem;
+    }
+  }
+  .lp-swipe {
+    display: none;
+    margin-top: 10px;
+    font-family: var(--nb-font-mono);
+    font-size: 10px;
+    letter-spacing: 0.03em;
+    color: var(--lp-faint);
+  }
+  @media (max-width: 639px) {
+    .lp-swipe {
+      display: block;
+    }
+  }
+
+  @media (max-width: 639px) {
+    .lp-stat {
+      padding: 24px 16px 22px 0;
+    }
+    .lp-stat + .lp-stat {
+      padding-left: 16px;
+    }
+    .lp-stat:nth-child(3) {
+      padding-left: 0;
+      border-left: 0;
+      border-top: 1px solid var(--lp-hair);
+      margin-top: 4px;
+      padding-top: 22px;
+    }
+    .lp-stat:nth-child(4) {
+      border-top: 1px solid var(--lp-hair);
+      margin-top: 4px;
+      padding-top: 22px;
+    }
+    .lp-section {
+      padding-block: 64px;
+    }
+    .lp-cta {
+      padding-bottom: 64px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .lp-caret {
+      animation: none;
+    }
+  }
+</style>
+
+<script>
+  function initCopy() {
+    const btn = document.querySelector<HTMLElement>("[data-copy-command]");
+    if (!btn || btn.dataset.bound === "true") return;
+    btn.dataset.bound = "true";
+    btn.addEventListener("click", async () => {
+      const label = btn.querySelector("[data-copy-label]");
+      try {
+        await navigator.clipboard.writeText("npx unkernel");
+        btn.dataset.copied = "true";
+        if (label) label.textContent = "已复制";
+        setTimeout(() => {
+          btn.dataset.copied = "false";
+          if (label) label.textContent = "复制";
+        }, 1600);
+      } catch {
+        if (label) label.textContent = "复制失败";
+      }
+    });
+  }
+  initCopy();
+  document.addEventListener("astro:page-load", initCopy);
+</script>

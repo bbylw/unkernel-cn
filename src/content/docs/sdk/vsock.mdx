@@ -1,0 +1,36 @@
+---
+title: vsock
+description: 在宿主机与客户机之间传输字节流，中间不经过网络。
+sidebar:
+  order: 6
+---
+
+```js
+const listener = vm.vsock.listen(5000); // 客户机程序连接到 CID 2、端口 5000
+vm.write("echo hello | kwbox vsock connect 5000\n");
+const conn = await listener.accept();
+console.log(await new Response(conn.readable).text()); // "hello\n"
+conn.close();
+
+const c = await vm.vsock.connect(6000); // 一个监听 6000 端口的客户机程序
+await c.writable.getWriter().write("ping");
+```
+
+这些是带真实流量控制的字节流。除非传入 `vsock: false`，否则 vsock 默认开启。
+
+## 访问客户机里的服务器 {#reach-guest-servers}
+
+```js
+const sock = await vm.connect(8000); // 连到客户机 127.0.0.1:8000 的 TCP
+await new Response("hello\n").body.pipeTo(sock.writable); // 然后 EOF（半关闭）
+console.log(await new Response(sock.readable).text());
+```
+
+`vm.connect(port)` 通过客户机的 kwtty、经 vsock 访问客户机回环地址上的 TCP 服务器，因此不需要网络。客户机连上之后它才 resolve（若无人监听则抛出 `PtyError` `ECONNREFUSED`），返回的对象带有 `readable` 与 `writable` 两个字节流（含半关闭）、`close()` 和 `closed`。CLI 的 `--forward HOSTPORT:GUESTPORT` 用的就是它。
+
+```js
+const res = await vm.fetch("http://localhost:8000/");
+console.log(await res.text());
+```
+
+`vm.fetch(url, init)` 向客户机里的服务器发送一个 HTTP/1.1 请求，返回一个响应体可流式读取的 `Response`。它总是连接客户机的 127.0.0.1 和 URL 中的端口；主机名只写进 `Host` 头，所以 `vm.fetch("http://localhost:8000/")` 访问的是监听 8000 端口的开发服务器。`fetchOver(connect, url, init)` 是同一个客户端，只是可以架在任意字节流之上。

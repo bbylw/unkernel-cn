@@ -1,0 +1,35 @@
+---
+/**
+ * Brand — the header lockup: the project mark, the mono wordmark, and a
+ * small pill naming the site. Used by the docs header and the mobile drawer.
+ */
+import { config } from "virtual:nimbus/config";
+import { withBase } from "@cloudflare/nimbus-docs/runtime";
+
+interface Props {
+  /** Mark size in pixels. */
+  size?: number;
+  /** Pill text; an empty string hides the pill. */
+  pill?: string;
+  class?: string;
+}
+
+const { size = 22, pill = "文档", class: className } = Astro.props;
+const homeHref = withBase("/", import.meta.env.BASE_URL);
+---
+
+<a href={homeHref} class:list={["group flex shrink-0 items-center gap-2 no-underline text-foreground", className]}>
+  <img
+    src={withBase("/unkernel-logo.svg", import.meta.env.BASE_URL)}
+    alt=""
+    width={size}
+    height={size}
+    class="shrink-0"
+    style={`width:${size}px;height:${size}px`}
+  />
+  <span class="font-mono text-[15px] font-medium leading-none tracking-tight">unkernel</span>
+  {pill && (
+    <span class="hidden rounded-full border border-border px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted-foreground sm:inline">{pill}</span>
+  )}
+  <span class="sr-only">{config.title}</span>
+</a>

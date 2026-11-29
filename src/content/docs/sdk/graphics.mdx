@@ -1,0 +1,49 @@
+---
+title: GL 与 Vulkan
+description: 在页面的 WebGL2 上运行客户机 GL，在 WebGPU 上运行客户机 Vulkan。
+sidebar:
+  order: 9
+---
+
+<Aside type="note">
+两者都只能在浏览器里使用。Node 既没有 WebGL 也没有 WebGPU，因此在 Node 上 `gl` 和 `vk` 会被忽略，只留一行日志。
+</Aside>
+
+## GL
+
+```js
+const vm = await createKernel({ distro: "/distros/debian.erofs", gl: true });
+await vm.gl.ready; // 客户机已链接；渲染器在它第一次用 GL 时加载
+await vm.exec("sudo", ["apt-get", "install", "-y", "mesa-utils", "libegl-mesa0", "libgles2"]);
+const r = await vm.exec("sh", ["-c", "GALLIUM_DRIVER=virpipe LIBGL_ALWAYS_SOFTWARE=1 eglinfo -B -p surfaceless"]);
+```
+
+客户机的 Mesa（Debian；用它的 `virpipe` 驱动）通过编译为 wasm 的 virglrenderer，在页面的一个 WebGL2 上下文上渲染，再用回读的方式取回自己的帧：GL 2.1 与 GLES 3.0，surfaceless 或运行在 Xvfb 下。
+
+`virgl.wasm` 只在启用 `gl` 时获取，并且只在客户机第一次使用 GL 时获取。`vm.gl.status` 给出它的状态，`vm.gl.load()` 启动它，`gl: { eager: true }` 会在启动之前就加载它，这样失败会立刻暴露出来。
+
+### virtio-gpu
+
+再加上 `gpu: true`（以及一个带 kwvirtio 的内核），客户机会得到一个带 3D 的 virtio-gpu 设备，走同一个渲染器：原版 Mesa 会找到 `/dev/dri/renderD128` 和 `card0`（驱动 `virtio_gpu`），不设置任何环境变量就能通过它渲染；KMS 客户端的帧（kmscube、`glmark2-es2-drm`、Wayland 合成器）直接来自渲染器的纹理：
+
+```js
+const vm = await createKernel({ distro, gl: true, gpu: true, display: { width: 1280, height: 720 } });
+// 每个动画帧：该扫描输出的最新一帧，无需回读（null：上面没有 GL 客户端）
+if (vm.gl.gpu.drawFrame(ctx) === null) {
+  /* 改为显示 vm.frame() */
+}
+// 窗口被缩放了：一次带新首选模式的热插拔，KMS 客户端可以接受它
+vm.updateDisplaySize({ width: 1600, height: 900 });
+```
+
+## Vulkan
+
+```js
+const vm = await createKernel({ distro: "/distros/debian.erofs", vk: true });
+await vm.exec("sudo", ["apt-get", "install", "-y", "libvulkan1", "vulkan-tools"]);
+const r = await vm.exec("vulkaninfo", ["--summary"]); // deviceName = kwvk (WebGPU)
+```
+
+基础系统里带有一个 Vulkan 驱动（一个 Vulkan loader 自己能找到的 ICD），它把客户机的 Vulkan 调用送到页面 WebGPU 设备上的渲染器；SPIR-V 着色器经 `kwvk-naga.wasm` 转成 WGSL。在客户机运行第一个 Vulkan 程序之前，什么都不会加载（`vm.vk.status`）。
+
+Vulkan 1.2，支持 Wayland、X11 与无头呈现（帧通过回读取回）；vkcube、vkmark、SDL 的 GPU API 与 GTK 4 的 Vulkan 渲染器都能在它上面运行。

@@ -1,0 +1,33 @@
+---
+title: 启动选项
+description: 检查支持情况，选择内核，并调整启动过程。
+sidebar:
+  order: 11
+---
+
+```js
+import { checkSupport, createKernel } from "unkernel";
+
+const support = await checkSupport(); // JSPI 以及其他条件，在启动之前检查
+if (!support.ok) throw new Error(support.problems.join("\n"));
+
+const vm = await createKernel({
+  kernel: "./my-kernel.wasm", // 一个 URL、字节、Response 或 WebAssembly.Module
+  initrd: "./initramfs.cpio.gz", // null：不加载
+  cmdline: "console=hvc0 rdinit=/init",
+  memoryMiB: 1024,
+  jit: false, // 仅使用解释器
+  onProgress: (p) => console.log(p.stage),
+});
+```
+
+内核无法启动时，`createKernel()` 会以 `BootError` 拒绝。
+
+## 限制
+
+在内核自身的限制之上，还有：
+
+- 除终端会话之外没有客户机 agent，所以你要么通过终端或其控制台操作客户机，要么在你自己的程序里通过 [vsock](/sdk/vsock) 操作。
+- `stop()` 不会干净地关闭客户机，所以优先用 `poweroff`。
+- 每个线程只能运行一个内核。
+- 类型以 `.d.mts` 发布，并使用 DOM 的 `WebAssembly` 类型，所以纯 Node 的 TypeScript 项目需要 `"lib": ["dom"]` 或 `skipLibCheck`。

@@ -1,0 +1,34 @@
+---
+title: 挂载宿主文件
+description: 把宿主机的文件系统提供进客户机。
+sidebar:
+  order: 5
+---
+
+```js
+import { createKernel, MemoryFs, nodeFs } from "unkernel";
+
+const mem = new MemoryFs();
+mem.onChange((c) => console.log(c.type, c.path)); // 客户机改动了什么
+
+const vm = await createKernel({
+  mounts: {
+    "/mnt/host": { "hello.txt": "hi", dir: { "a.bin": bytes }, "now.txt": () => Date() },
+    "/mnt/mem": mem,
+  },
+});
+await vm.exec("cp", ["/etc/os-release", "/mnt/mem/"]);
+console.log(mem.readText("/os-release"));
+
+const work = await vm.mount("/work", nodeFs("."), { readOnly: true }); // 仅 Node
+await work.unmount();
+```
+
+文件系统可以是下列之一：
+
+- **一个普通对象树。** 字符串和字节是文件，对象是目录，函数是计算文件，每次打开时求值一次。
+- **一个 `MemoryFs`**，你从宿主机读写它。
+- **`nodeFs(dir)`**（Node），一个宿主机目录。
+- **你自己的 `Fs`**：按路径实现 `getattr`、`readdir` 和 `open`，同步或异步，再加上你需要的改动方法。
+
+挂载通过 [vsock](/sdk/vsock) 上的 9p 提供。客户机的每次写入都会即时到达宿主机，宿主机的改动会在一秒内出现在客户机中。
